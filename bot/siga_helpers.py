@@ -97,6 +97,11 @@ class HelpersMixin:
             return False
 
     _JS_FECHAR_MODAL_ERRO = '''() => {
+        // Dropdown select2 que ficou aberto deixa uma máscara que bloqueia todos os cliques
+        if (window.jQuery && window.jQuery.fn.select2) {
+            try { window.jQuery('select').select2('close'); } catch (e) {}
+        }
+        document.querySelectorAll('#select2-drop-mask, .select2-drop-mask').forEach(m => m.remove());
         const mensagens = [];
         document.querySelectorAll('.bootbox.modal.in, .modal.in').forEach(m => {
             const texto = (m.innerText || '').trim();

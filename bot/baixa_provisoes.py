@@ -146,7 +146,8 @@ _JS_MODAL_PAGAMENTO_ABERTO = '''() => {
 
 _JS_ESCOLHER = '''([id, valor]) => {
     const campo = document.getElementById(id);
-    if (!campo || !Array.from(campo.options).some(o => o.value === valor)) return false;
+    const opcoes = campo ? Array.from(campo.options) : [];  // sem o valor, devolve as opções para o log
+    if (!opcoes.some(o => o.value === valor)) return opcoes.map(o => `${o.value}=${o.textContent.trim()}`);
     window.jQuery('#' + id).val(valor).trigger('change');
     return true;
 }'''
@@ -467,8 +468,9 @@ class BaixaProvisoesMixin:
         return tela
 
     def _escolher(self, page, campo, valor, nome):
-        if not page.evaluate(_JS_ESCOLHER, [campo, valor]):
-            raise BaixaNaoConferidaError(f"{nome} {valor} não disponível")
+        escolheu = page.evaluate(_JS_ESCOLHER, [campo, valor])
+        if escolheu is not True:
+            raise BaixaNaoConferidaError(f"{nome} {valor} não disponível (opções: {'; '.join(escolheu or []) or 'nenhuma'})")
         time.sleep(0.5)
 
     @staticmethod

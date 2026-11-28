@@ -417,3 +417,18 @@ def test_data_gravada_diferente_vira_pendencia_para_estornar(monkeypatch, gravad
 
     assert reg.gravacoes == 1  # gravou, mas não é dada como baixada
     assert resultados[0].situacao == FALHOU and "estorne no SIGA" in resultados[0].detalhe
+
+
+def test_opcao_indisponivel_lista_as_opcoes_da_tela(monkeypatch):
+    """Sem o valor no select, o erro mostra o que a tela oferece para achar o código certo."""
+    monkeypatch.setattr(bp.time, "sleep", lambda _s: None)
+    pagina = SimpleNamespace(evaluate=lambda _script, _arg: ["8=BOLETO", "14=PIX"])
+    with pytest.raises(bp.BaixaNaoConferidaError, match=r"forma de pagamento 9 não disponível \(opções: 8=BOLETO; 14=PIX\)"):
+        bp.BaixaProvisoesMixin._escolher(None, pagina, "f_formapagamento", "9", "forma de pagamento")
+
+
+def test_fechar_modais_remove_a_mascara_do_select2():
+    """A máscara de um select2 aberto bloqueava o clique em Executar programa (timeout de 30 s)."""
+    from bot.siga_helpers import HelpersMixin
+    assert "select2-drop-mask" in HelpersMixin._JS_FECHAR_MODAL_ERRO
+    assert "select2('close')" in HelpersMixin._JS_FECHAR_MODAL_ERRO

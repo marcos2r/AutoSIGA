@@ -9,6 +9,7 @@ from controllers.prova_real import (
     conferir_saldo,
     movimentos_do_banco,
     normalizar_linhas_siga,
+    parear,
     sobras_no_siga,
     valor_br,
 )
@@ -144,3 +145,17 @@ def test_tolerancia_de_data_tem_limite_e_prefere_o_par_exato():
     banco = [("11/05/2026", -75.0)]
     siga = [_linha("10/05/2026", saida="75,00"), _linha("11/05/2026", saida="75,00")]
     assert [s.data for s in sobras_no_siga(banco, siga)] == ["10/05/2026"]
+
+
+def test_resgate_agrupado_no_banco_casa_com_os_detalhados_do_siga():
+    """Sicredi: um resgate do dia no extrato da aplicação, um lançamento por aviso no SIGA."""
+    banco = [("12/11/2026", -300.0, "RESGATE"), ("24/11/2026", 50.0, "APLICACAO")]
+    siga = [_linha("12/11/2026", saida="100,00"), _linha("12/11/2026", saida="200,00"),
+            _linha("24/11/2026", entrada="80,00"), _linha("24/11/2026", entrada="20,00")]
+    sobras, livres = parear(banco, siga)
+    assert [m.valor for m in sobras] == [80.0, 20.0] and [b.valor for b in livres] == [50.0]
+
+
+def test_lancamento_agrupado_no_siga_casa_com_o_banco_detalhado():
+    banco = [("12/11/2026", -100.0, "RESGATE"), ("12/11/2026", -200.0, "RESGATE")]
+    assert parear(banco, [_linha("12/11/2026", saida="300,00")]) == ([], [])

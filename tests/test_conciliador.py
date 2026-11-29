@@ -80,3 +80,18 @@ def test_fora_do_periodo_aponta_as_linhas_de_outro_mes():
     assert fora_do_periodo(linhas[:2], "01/09/2026", "30/09/2026") == []
     # Extrato sem período: não há o que conferir
     assert fora_do_periodo(linhas, "", "30/09/2026") == []
+
+
+def test_conciliar_resgate_agrupado_nao_lanca_em_dobro():
+    """Uma linha do banco que soma vários lançamentos do SIGA do dia não é lançada de novo."""
+    ofx_txs = [{"data": "12/11/2026", "valor": -300.00, "descricao": "RESG.APLIC.FIN"},
+               {"data": "12/11/2026", "valor": 40.00, "descricao": "APLICACAO FINANCEIRA"}]
+    siga_txs = [{"data": "12/11/2026", "entrada": "-", "saida": "100,00"},
+                {"data": "12/11/2026", "entrada": "-", "saida": "200,00"}]
+    assert Conciliador.conciliar(ofx_txs, siga_txs) == [ofx_txs[1]]
+
+
+def test_conciliar_banco_detalhado_casa_com_lancamento_agrupado_no_siga():
+    ofx_txs = [{"data": "12/11/2026", "valor": -100.00, "descricao": "RESG.APLIC.FIN"},
+               {"data": "12/11/2026", "valor": -200.00, "descricao": "RESG.APLIC.FIN"}]
+    assert Conciliador.conciliar(ofx_txs, [{"data": "12/11/2026", "entrada": "-", "saida": "300,00"}]) == []

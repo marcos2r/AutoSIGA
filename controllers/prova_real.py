@@ -199,7 +199,7 @@ def parear(movimentos_banco: list[tuple[Any, ...]],
     O pareamento é um para um, por valor: primeiro na mesma data e, numa segunda
     passada, com até `DIAS_TOLERANCIA` dias de diferença (lançamento manual com a data do
     dia útil seguinte ou anterior). Dois lançamentos iguais no SIGA para um só no banco
-    deixam uma sobra.
+    deixam uma sobra. Por último, o que sobrou casa pela soma do dia (`casar_pela_soma`).
 
     Returns:
         tuple: (lançamentos do SIGA sem par no banco, movimentos do banco sem lançamento no SIGA).
@@ -224,7 +224,35 @@ def parear(movimentos_banco: list[tuple[Any, ...]],
             livres.pop(min(perto)[1])
         else:
             sobras.append(mov)
+    # Um lado agrupado e o outro detalhado (o Sicredi soma os resgates do dia numa linha só
+    # no extrato da aplicação, e o SIGA tem um lançamento por aviso): casa pela soma do dia.
+    livres, sobras = casar_pela_soma(livres, sobras)
+    sobras, livres = casar_pela_soma(sobras, livres)
     return sobras, livres
+
+
+def casar_pela_soma(agrupados: list[Any], detalhados: list[Any]) -> tuple[list[Any], list[Any]]:
+    """Casa um movimento com a soma de vários do outro lado, do mesmo dia e do mesmo sentido.
+
+    Roda só sobre o que ficou sem par um para um. Usa todos os detalhados do dia e sentido
+    (sem buscar subconjuntos), para não casar por coincidência; precisa de pelo menos dois.
+
+    Args:
+        agrupados: Movimentos que podem ser o total de um dia (objetos com `data` e `valor`).
+        detalhados: Movimentos do outro lado que podem compor esse total.
+
+    Returns:
+        tuple: (agrupados que não casaram, detalhados que não casaram).
+    """
+    restantes_det = list(detalhados)
+    restantes_agr = []
+    for agr in agrupados:
+        grupo = [d for d in restantes_det if d.data == agr.data and (d.valor > 0) == (agr.valor > 0)]
+        if len(grupo) >= 2 and abs(sum(d.valor for d in grupo) - agr.valor) <= TOLERANCIA:
+            restantes_det = [d for d in restantes_det if not any(d is g for g in grupo)]
+        else:
+            restantes_agr.append(agr)
+    return restantes_agr, restantes_det
 
 
 def duplicidades(sobras: list[MovimentoSiga] | None,

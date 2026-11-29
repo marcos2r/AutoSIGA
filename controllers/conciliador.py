@@ -7,10 +7,21 @@ identifica exatamente quais transações estão no banco mas ainda não
 foram lançadas no sistema.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from controllers.classificador_extrato import classificar
-from controllers.prova_real import normalizar_linhas_siga
+from controllers.prova_real import casar_pela_soma, normalizar_linhas_siga
+
+
+@dataclass
+class _Mov:
+    """Movimento solto para o casamento pela soma do dia; `tx` guarda a transação do banco."""
+
+    data: str
+    valor: float
+    tx: Any = None
 
 
 class Conciliador:
@@ -47,7 +58,7 @@ class Conciliador:
             return []
 
         # 1. Normalização dos dados do SIGA (entrada positiva, saída negativa)
-        siga_txs = [{'data': m.data, 'valor': m.valor, 'matched': False}  # matched: cada linha casa uma vez só
+        siga_txs: list[dict[str, Any]] = [{'data': m.data, 'valor': m.valor, 'matched': False}  # matched: cada linha casa uma vez só
                     for m in normalizar_linhas_siga(siga_txs_raw)]
 
         # 2. Fase de Cruzamento (Conciliação)
@@ -77,6 +88,15 @@ class Conciliador:
             # então esta é uma transação nova que o robô precisará inserir.
             if not matched:
                 a_lancar.append(tx)
+
+        # Um lado agrupado e o outro detalhado (vários resgates do dia no SIGA para uma linha
+        # do banco, ou o contrário): casa pela soma do dia, para não lançar em dobro.
+        if a_lancar:
+            soltos_siga = [_Mov(s['data'], s['valor']) for s in siga_txs if not s['matched']]
+            do_banco = [_Mov(t.get("data", ""), t.get("valor", 0.0), t) for t in a_lancar]
+            do_banco, soltos_siga = casar_pela_soma(do_banco, soltos_siga)
+            soltos_siga, do_banco = casar_pela_soma(soltos_siga, do_banco)
+            a_lancar = [m.tx for m in do_banco]
 
         return a_lancar
 

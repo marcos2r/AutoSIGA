@@ -18,6 +18,7 @@ from controllers.conciliacao_bancaria import montar as montar_conciliacao
 from controllers.diferenca_extrato import itens_da_diferenca, itens_para_excluir, tipo_legivel
 from controllers.duracao import formatar_duracao
 from controllers.prova_real import DIVERGE, resumo_resultado
+from controllers.provisoes_vencidas import escrever_aba as escrever_provisoes_vencidas
 
 
 class Exportador:
@@ -260,6 +261,9 @@ class Exportador:
             if any(r.duplicidades for r in telemetria["extratos"]):
                 abas.append(Exportador._aba_excluir_no_siga(wb, telemetria["extratos"], cor_header, fonte_header,
                                                             fonte_normal))
+        if telemetria.get("provisoes_vencidas_locais"):
+            abas.append(escrever_provisoes_vencidas(wb, telemetria.get("provisoes_vencidas", []), cor_header,
+                                                    fonte_header, fonte_normal))
         if telemetria.get("tempos"):
             abas.append(Exportador._aba_tempos(wb, telemetria["tempos"], cor_header, fonte_header, fonte_normal))
 

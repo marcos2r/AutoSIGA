@@ -129,6 +129,9 @@ def _rodar(monkeypatch, lote, grades, lanca=True, troca_falha=(), mes_fechado=Fa
     monkeypatch.setattr(bot, "_etapa_provisoes_energia",
                         lambda page: reg.provisoes.append(sum(a[0] == "conta" for a in pagina.acoes)))
     monkeypatch.setattr(bot, "_buscar_faturas_do_periodo", lambda: None)
+    reg.vencidas = []  # relatório de provisões vencidas: só registra a localidade e a data de referência
+    monkeypatch.setattr(bot, "_relatorio_provisoes_vencidas",
+                        lambda page, tel, localidade, ate: reg.vencidas.append((localidade, ate)))
     if precisa:
         monkeypatch.setattr(bot, "_precisa_das_provisoes", precisa)
     if etapa_baixas:
@@ -182,6 +185,8 @@ def test_lanca_so_o_que_falta_e_troca_localidade_so_quando_muda(monkeypatch):
     assert reg.trocas == [("DR", "CENTRAL", "05/2026"), ("PIA", "CENTRAL", "05/2026"), ("DR", "CENTRAL", "05/2026")]
     # Cada extrato com lançamento é consultado de novo (conta e período refeitos) na conferência
     assert reg.pagina.programas() == ["TES01701"] * 5
+    # Provisões vencidas: pedidas ao sair de cada localidade (a 2ª de DR o próprio relatório ignora)
+    assert [loc for loc, _ in reg.vencidas] == ["DR - CENTRAL", "PIA - CENTRAL", "DR - CENTRAL"]
     assert [a[1] for a in reg.pagina.acoes if a[0] == "conta"] == ["10130", "10130", "10127", "10396", "10396"]
     # PIX não é investimento; a aplicação já estava no SIGA
     assert reg.lancamentos == [[RESG]]

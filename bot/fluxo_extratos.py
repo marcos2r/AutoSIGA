@@ -75,6 +75,12 @@ _JS_FILTRO_ABERTO = ("() => !!document.querySelector('#modal-filtro.in')"
                      " && document.querySelectorAll('#f_conta option').length > 1")
 
 
+def _ordem_data(texto):
+    """"dd/mm/aaaa" como (aaaa, mm, dd), para achar a data mais recente."""
+    partes = texto.split("/")
+    return tuple(reversed(partes)) if len(partes) == 3 else ("",)
+
+
 class PeriodoNaoAplicadoError(Exception):
     """A grade da TES01701 não é do período do extrato: comparar com ela duplicaria lançamentos."""
 
@@ -91,10 +97,14 @@ class FluxoExtratosMixin:
 
         # As provisões de energia esperam o e-mail só quando o primeiro débito de energia precisa delas
         provisionado = False
+        ate_por_localidade = {}  # maior data final dos extratos de cada localidade, para as provisões vencidas
         for idx, dados in enumerate(self.lote_processados):
             if not self.browser_aberto:
                 break
             self._verificar_sessao_ativa(page)
+            # Saindo de uma localidade: as baixas dela já foram feitas, lê as provisões vencidas sem baixa
+            self._fechar_localidade(page, telemetria_lote, contexto, ate_por_localidade,
+                                    f"{dados['tipo_adm']}-{dados['nome_adm']}")
             if not provisionado and self._precisa_das_provisoes(dados):
                 with self._medir("Provisões de energia"):
                     self._provisionar_energia(page, telemetria_lote)
@@ -103,6 +113,12 @@ class FluxoExtratosMixin:
                 processado = self._processar_extrato(page, dados, idx, telemetria_lote, contexto)
             if processado:
                 self._atualizar_progresso(idx)
+            chave = f"{dados['tipo_adm']}-{dados['nome_adm']}"
+            nome, ate = ate_por_localidade.get(chave, (dados["localidade_selecionada"], ""))
+            data_final = dados.get("data_final", "")
+            ate_por_localidade[chave] = (nome, max(ate, data_final, key=_ordem_data) if ate else data_final)
+        if self.browser_aberto:
+            self._fechar_localidade(page, telemetria_lote, contexto, ate_por_localidade, None)
 
         # Regime de competência: provisiona o período mesmo sem nenhum débito de energia no lote
         if not provisionado and self.browser_aberto:
@@ -121,6 +137,14 @@ class FluxoExtratosMixin:
             self.update_status(f"⚠️ Lote processado. Meses fechados ou indisponíveis no SIGA: {fechadas}.", "#D9534F")
         else:
             self.update_status("✅ Todos os extratos do lote foram processados!", "#3C763D")
+
+    def _fechar_localidade(self, page, telemetria_lote, contexto, ate_por_localidade, proxima):
+        """Gera o relatório de provisões vencidas da localidade aberta no SIGA, se o lote vai sair dela."""
+        atual = contexto.get("localidade")
+        if not atual or atual == proxima or atual not in ate_por_localidade:
+            return
+        nome, ate = ate_por_localidade[atual]
+        self._relatorio_provisoes_vencidas(page, telemetria_lote, nome, ate)
 
     def _atualizar_progresso(self, idx):
         if "update_progress" in self.callbacks:

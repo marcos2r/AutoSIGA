@@ -124,6 +124,12 @@ class DashboardMixin:
         cartao = self._cartao(container, alerta=linhas[0][0] == "alerta")
         self._linhas_no_cartao(cartao, linhas, largura, topo=8)
 
+    def _secao_provisoes_vencidas(self, container, linhas, largura):
+        """Provisões vencidas sem baixa por localidade (conta 2000); o detalhe vai na aba do Excel."""
+        self._titulo_secao(container, "PROVISÕES VENCIDAS SEM BAIXA (CONTA 2000)", "detalhe no Excel")
+        cartao = self._cartao(container, alerta=any(nivel == "alerta" for nivel, _ in linhas))
+        self._linhas_no_cartao(cartao, linhas, largura, topo=8)
+
     def _secao_prova_real(self, container, resultados, largura):
         """Um cartão por extrato: conta, tipo e período, o saldo e, se não fechar, de onde vem a diferença."""
         niveis = [resumo_resultado(r)[0] for r in resultados]
@@ -266,6 +272,8 @@ class DashboardMixin:
                 self._secao_provisoes(painel, telemetria["provisoes_energia"], largura_texto)
             if telemetria.get("extratos"):
                 self._secao_prova_real(painel, telemetria["extratos"], largura_texto)
+            if telemetria.get("provisoes_vencidas_painel"):
+                self._secao_provisoes_vencidas(painel, telemetria["provisoes_vencidas_painel"], largura_texto)
 
         # Função para salvar a planilha Excel
         def exportar_planilha():

@@ -24,6 +24,7 @@ from bot.extratos import ExtratosMixin
 from bot.fluxo_extratos import FluxoExtratosMixin
 from bot.ofertas import OfertasMixin
 from bot.provisoes_energia import ProvisoesEnergiaMixin
+from bot.provisoes_vencidas import ProvisoesVencidasMixin
 from bot.remessas import RemessasMixin
 from bot.sessao import SessaoMixin
 from bot.siga_helpers import HelpersMixin
@@ -34,7 +35,8 @@ from controllers.exportador import Exportador
 
 class SigaBot(HelpersMixin, SessaoMixin, ExtratosMixin, FluxoExtratosMixin, ConferenciaExtratoMixin, CronometroMixin,
              AuditoriaEnergiaMixin, EnergiaMixin, OfertasMixin, DescobertaContasMixin, BaixaProvisoesMixin,
-             BaixaContasPagarMixin, ProvisoesEnergiaMixin, TarifasMixin, TransferenciasInternasMixin, RemessasMixin):
+             BaixaContasPagarMixin, ProvisoesEnergiaMixin, TarifasMixin, TransferenciasInternasMixin, RemessasMixin,
+             ProvisoesVencidasMixin):
     """
     Controlador do Navegador Playwright.
 

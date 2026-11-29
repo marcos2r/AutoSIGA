@@ -9,12 +9,20 @@ explicação". Só lê e explica; nada aqui decide lançar.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from controllers.baixa_contas_pagar import linhas_do_painel as linhas_dos_pagamentos
 from controllers.baixa_energia import linhas_do_painel
 from controllers.catalogo_contas import ContaSiga
-from controllers.prova_real import DIVERGE, TOLERANCIA, MovimentoBanco, MovimentoSiga, ResultadoExtrato, moeda
+from controllers.prova_real import (
+    DIVERGE,
+    TOLERANCIA,
+    MovimentoBanco,
+    MovimentoSiga,
+    ResultadoExtrato,
+    moeda,
+    pix_das_casas,
+)
 
 _RE_ENERGIA = re.compile(r"DEBITO\s+CONVENIOS-ENERGI", re.IGNORECASE)
 _RECUO = "   "
@@ -22,6 +30,7 @@ _RECUO = "   "
 ORIGEM_SOBRA = "No SIGA sem par no banco"
 ORIGEM_ENERGIA = "Débito de energia sem baixa no SIGA"
 ORIGEM_FALTA = "No banco sem lançamento no SIGA"
+ORIGEM_CASAS = "PIX das casas de oração, aguardando o fechamento"
 ORIGEM_RESTO = "Sem explicação nos movimentos do período"
 
 
@@ -40,15 +49,20 @@ class Composicao:
     energia: list[MovimentoBanco]
     outros: list[MovimentoBanco]
     sem_explicacao: float
+    # PIX recebidos na conta da DR, que a casa lança no próprio módulo (não é falta de conciliação)
+    casas: list[MovimentoBanco] = field(default_factory=list)
 
 
-def compor_diferenca(diferenca: float, sobras: list[MovimentoSiga], faltas: list[MovimentoBanco]) -> Composicao:
-    """Separa a diferença em sobras do SIGA, débitos de energia, outras faltas e o resto."""
+def compor_diferenca(diferenca: float, sobras: list[MovimentoSiga], faltas: list[MovimentoBanco],
+                     localidade: str = "") -> Composicao:
+    """Separa a diferença em sobras do SIGA, débitos de energia, PIX das casas (conta da DR),
+    outras faltas e o resto."""
+    casas = pix_das_casas(localidade, faltas)
     energia = [f for f in faltas if _RE_ENERGIA.search(f.descricao)]
-    outros = [f for f in faltas if not _RE_ENERGIA.search(f.descricao)]
+    outros = [f for f in faltas if not _RE_ENERGIA.search(f.descricao) and not any(f is c for c in casas)]
     explicado = sum(s.valor for s in sobras) - sum(f.valor for f in faltas)
     resto = round(diferenca - explicado, 2)
-    return Composicao(sobras, energia, outros, resto if abs(resto) > TOLERANCIA else 0.0)
+    return Composicao(sobras, energia, outros, resto if abs(resto) > TOLERANCIA else 0.0, casas)
 
 
 def tipo_legivel(tipo: str) -> str:
@@ -79,11 +93,12 @@ def itens_da_diferenca(r: ResultadoExtrato) -> list[tuple[str, str, float | None
     """
     if r.saldo.status != DIVERGE or r.sobras is None or r.faltas is None:
         return [(s.data, s.historico, s.valor, ORIGEM_SOBRA, s.valor) for s in r.sobras or []]
-    c = compor_diferenca(r.saldo.diferenca, r.sobras, r.faltas)
+    c = compor_diferenca(r.saldo.diferenca, r.sobras, r.faltas, r.localidade)
     itens: list[tuple[str, str, float | None, str, float]] = [
         (s.data, s.historico, s.valor, ORIGEM_SOBRA, s.valor) for s in c.sobras]
     itens += [(f.data, f.descricao, f.valor, ORIGEM_ENERGIA, -f.valor) for f in c.energia]
     itens += [(f.data, f.descricao, f.valor, ORIGEM_FALTA, -f.valor) for f in c.outros]
+    itens += [(f.data, f.descricao, f.valor, ORIGEM_CASAS, -f.valor) for f in c.casas]
     if c.sem_explicacao:
         itens.append(("", "", None, ORIGEM_RESTO, c.sem_explicacao))
     return itens
@@ -100,7 +115,7 @@ def linhas_do_extrato(r: ResultadoExtrato) -> list[tuple[str, str]]:
     avisos = linhas_das_duplicidades(r) + [("alerta", f"{_RECUO}Aviso: {a}") for a in r.avisos]
     if r.saldo.status != DIVERGE or r.sobras is None or r.faltas is None:
         return avisos + baixas
-    c = compor_diferenca(r.saldo.diferenca, r.sobras, r.faltas)
+    c = compor_diferenca(r.saldo.diferenca, r.sobras, r.faltas, r.localidade)
     linhas = [("neutro", f"{_RECUO}De onde vem a diferença de {moeda(r.saldo.diferenca)}:")]
     if c.sobras:
         linhas.append(("alerta", f"{_RECUO}• {_efeito(sum(s.valor for s in c.sobras))}: "
@@ -120,6 +135,11 @@ def linhas_do_extrato(r: ResultadoExtrato) -> list[tuple[str, str]]:
                                  f"{len(c.outros)} movimento(s) do banco sem lançamento no SIGA"))
         linhas += [("alerta", f"{_RECUO * 2}{f.data} · {_curta(f.descricao)} · {moeda(f.valor)}")
                    for f in c.outros]
+    if c.casas:
+        # Esperado até as casas fecharem: só o total, o detalhe fica no Excel
+        linhas.append(("neutro", f"{_RECUO}• {_efeito(-sum(f.valor for f in c.casas))}: {len(c.casas)} PIX das "
+                                 "casas de oração (Bíblias/hinários), aguardando o fechamento das casas; "
+                                 "não é falta de conciliação (detalhe no Excel)"))
     if c.sem_explicacao:
         linhas.append(("alerta", f"{_RECUO}• {_efeito(c.sem_explicacao)}: sem explicação nos movimentos do "
                                  "período (confira o saldo inicial e lançamentos fora do período)"))

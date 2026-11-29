@@ -123,3 +123,31 @@ def test_cabecalho_com_a_conta_do_catalogo_mostra_nome_e_banco():
 def test_cabecalho_sem_catalogo_mostra_o_numero_da_conta_do_extrato():
     r = ResultadoExtrato(conta_id="584141", conta_siga="10123", localidade="ADM", tipo="", situacao="conciliado")
     assert cabecalho_extrato(r) == "10123 · conta 584141 · ADM · Conta corrente"
+
+
+PIX_CASA = "RECEBIMENTO PIX-PIX_CRED 03282674147 FULANO DE TAL"
+
+
+def test_pix_das_casas_na_conta_da_dr_saem_da_diferenca_real():
+    """Na DR, o PIX recebido é lançado pela casa no fechamento: aparece à parte, não como falta."""
+    from dataclasses import replace
+
+    from controllers.diferenca_extrato import ORIGEM_CASAS
+    from controllers.prova_real import resumo_resultado
+    faltas = [MovimentoBanco("03/11/2026", 45.0, PIX_CASA), MovimentoBanco("04/11/2026", 25.0, PIX_CASA)]
+    r = replace(_resultado(170.0, 100.0, [], faltas), localidade="DR - CENTRAL")
+
+    assert resumo_resultado(r) == ("neutro", "— Saldo confere, exceto R$ 70,00 de PIX das casas de oração "
+                                             "aguardando o fechamento")
+    linhas = [texto for _, texto in linhas_do_extrato(r)]
+    assert any("2 PIX das casas de oração" in t for t in linhas)
+    assert not any("sem lançamento no SIGA" in t for t in linhas)
+    assert [i[3] for i in itens_da_diferenca(r)] == [ORIGEM_CASAS, ORIGEM_CASAS]
+
+    com_sobra = replace(r, saldo=conferir_saldo(170.0, 110.0), sobras=[MovimentoSiga("12/11/2026", 10.0, "DEP")])
+    assert "R$ 70,00 de PIX das casas aguardando o fechamento" in resumo_resultado(com_sobra)[1]
+
+
+def test_pix_recebido_fora_da_dr_continua_como_falta():
+    r = _resultado(145.0, 100.0, [], [MovimentoBanco("03/11/2026", 45.0, PIX_CASA)])
+    assert [i[3] for i in itens_da_diferenca(r)] == [ORIGEM_FALTA]

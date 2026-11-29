@@ -7,6 +7,7 @@ ao usuário, que decide o que fazer.
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -33,6 +34,9 @@ DIAS_TOLERANCIA = 3
 # Sinal de cada movimento do XLS de aplicação na conta 103 do SIGA
 _SINAL_MOVIMENTO = {"APLICACAO": 1, "RESGATE": -1, "RENDIMENTO": 1}
 _VAZIOS = ("", "-", "0,00", "0.00")
+# PIX recebido na conta da DR: pagamento de Bíblias/hinários de uma casa de oração, lançado pela
+# própria casa em outro módulo; só chega à Tesouraria no fechamento da casa
+_RE_PIX_RECEBIDO = re.compile(r"RECEBIMENTO\s+PIX", re.IGNORECASE)
 
 
 @dataclass
@@ -310,6 +314,22 @@ def moeda(valor: float | None) -> str:
     return f"R$ {texto}"
 
 
+def eh_da_dr(localidade: str) -> bool:
+    """Localidade de uma Distribuidora Regional ("DR - DOURADOS")."""
+    return localidade.strip().upper().startswith("DR ")
+
+
+def pix_das_casas(localidade: str, faltas: list[MovimentoBanco] | None) -> list[MovimentoBanco]:
+    """PIX recebidos na conta da DR sem lançamento no SIGA: aguardam o fechamento das casas.
+
+    Não é falta de conciliação: cada casa de oração lança o pagamento de Bíblias/hinários no
+    próprio módulo, e o lançamento só aparece na Tesouraria quando a casa faz o fechamento.
+    """
+    if not faltas or not eh_da_dr(localidade):
+        return []
+    return [f for f in faltas if f.valor > 0 and _RE_PIX_RECEBIDO.search(f.descricao)]
+
+
 def resumo_resultado(r: ResultadoExtrato) -> tuple[str, str]:
     """Nível ("ok", "alerta" ou "neutro") e a frase do resultado, com ícone e texto.
 
@@ -325,7 +345,13 @@ def resumo_resultado(r: ResultadoExtrato) -> tuple[str, str]:
     if r.saldo.status == CONFERE:
         return ("alerta" if r.pendentes else "ok"), f"✔ Saldo confere ({moeda(r.saldo.saldo_siga)}){pendentes}"
     if r.saldo.status == DIVERGE:
+        casas = sum(f.valor for f in pix_das_casas(r.localidade, r.faltas))
+        if casas and abs(r.saldo.diferenca + casas) <= TOLERANCIA:
+            return "neutro", (f"— Saldo confere, exceto {moeda(casas)} de PIX das casas de oração "
+                              f"aguardando o fechamento{pendentes}")
         sobras = f" · {len(r.sobras)} no SIGA sem par no banco" if r.sobras else ""
+        if casas:
+            sobras += f" · {moeda(casas)} de PIX das casas aguardando o fechamento"
         if r.duplicidades:
             sobras += f" ({len(r.duplicidades)} provável(is) duplicidade(s))"
         return "alerta", (f"⚠ Diferença de {moeda(r.saldo.diferenca)} (SIGA {moeda(r.saldo.saldo_siga)} × "

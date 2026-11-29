@@ -38,8 +38,9 @@ from controllers.catalogo_contas import escolher_opcao_conta
 from controllers.prova_real import valor_br
 
 # Formas da TES01519: 8 Pgto. Eletrônico para boleto, 14 PIX; histórico 021 - NF, como nas baixas manuais
-# Fatura do cartão: 9 Débito Automático (a fatura é debitada na conta), como na TES01506
-FORMAS = {BOLETO: "8", PIX: "14", CARTAO: "9"}
+# Fatura do cartão: a TES01519 não oferece 9 Débito Automático (só 1, 2, 8 e 14, visto em 28/11/2026);
+# vai 8 Pgto. Eletrônico com o histórico 155 - PGTO FAT. CARTÃO
+FORMAS = {BOLETO: "8", PIX: "14", CARTAO: "8"}
 HISTORICO_NF = "021"
 _ESPERA_LOTE_S = 15
 

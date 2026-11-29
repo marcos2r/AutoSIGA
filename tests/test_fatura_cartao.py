@@ -139,3 +139,4 @@ def test_fatura_nao_baixada_vira_alerta_no_painel_e_lista_as_compras_no_excel():
     assert len(linhas_excel) == 2
     assert linhas_excel[1][2:5] == ("19/09/2026", 990.0, "PAIVINHA COMERCIO DE")
     assert "sem provisão" in linhas_excel[1][7]
+

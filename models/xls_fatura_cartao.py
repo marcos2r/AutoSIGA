@@ -71,13 +71,14 @@ def ler_fatura_cartao(sheet: Any, caminho: str = "") -> dict[str, Any]:
     Returns:
         dict: {"tipo_extrato": "FATURA_CARTAO", "banco": "748", "conta_id", "vencimento",
         "total", "compras": [{"data", "descricao", "parcela", "valor", "portador"}],
-        "caminho_arquivo"}.
+        "cartoes" (4 últimos dígitos de cada cartão), "caminho_arquivo"}.
 
     Raises:
         ValueError: sem vencimento ou total, ou as compras não somam o total da fatura.
     """
     conta, vencimento, total, portador = "", "", None, ""
     compras: list[dict[str, Any]] = []
+    cartoes: list[str] = []  # 4 últimos dígitos de cada cartão da fatura, para o nome do anexo
     for linha in _linhas(sheet):
         celulas = [c for c in linha if c]
         if not celulas:
@@ -91,6 +92,9 @@ def ler_fatura_cartao(sheet: Any, caminho: str = "") -> dict[str, Any]:
             total = _valor(celulas[1])
         elif rotulo.startswith("CARTAO:"):
             portador = celulas[0].split(" - ", 1)[1].strip() if " - " in celulas[0] else ""
+            final = re.sub(r"\D", "", celulas[0].split(" - ", 1)[0])[-4:]
+            if final and final not in cartoes:
+                cartoes.append(final)
         elif _RE_DATA.match(celulas[0]) and len(celulas) >= 3:
             valor = _valor(celulas[-1])
             descricao = celulas[1]
@@ -106,4 +110,4 @@ def ler_fatura_cartao(sheet: Any, caminho: str = "") -> dict[str, Any]:
     if abs(soma - total) > 0.01:
         raise ValueError(f"As compras da fatura somam {soma:.2f}, mas o total é {total:.2f}: arquivo incompleto?")
     return {"tipo_extrato": TIPO_FATURA_CARTAO, "banco": "748", "conta_id": conta, "vencimento": vencimento,
-            "total": round(total, 2), "compras": compras, "caminho_arquivo": caminho}
+            "total": round(total, 2), "compras": compras, "cartoes": cartoes, "caminho_arquivo": caminho}

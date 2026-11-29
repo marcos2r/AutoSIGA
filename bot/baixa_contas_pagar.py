@@ -10,6 +10,7 @@ data gravada em cada parcela e o status relido na TES01501.
 """
 
 import logging
+import os
 import re
 import time
 
@@ -263,6 +264,8 @@ class BaixaContasPagarMixin:
         # O Documento é obrigatório e só aceita dígitos: vai o número da nota, como nas baixas manuais
         documento = re.sub(r"\D", "", decisao.parcelas[0].numero)[:20] or pg.documento[:20]
         self._preencher_campos(page, {"f_documento": documento})
+        if pg.tipo == CARTAO:
+            self._anexar_fatura_cartao(page, pg)
         if desconto > 0:
             if not page.evaluate(_JS_DEFINIR_DESCONTO, [guids[0], desconto]):
                 raise BaixaNaoConferidaError(f"campo de desconto da parcela {decisao.parcelas[0].numero} não encontrado")
@@ -286,6 +289,27 @@ class BaixaContasPagarMixin:
                     self._conferir_data_gravada(page, parcela, pg.data, parcela.valor)
                 else:
                     raise
+
+    def _anexar_fatura_cartao(self, page, pagamento):
+        """Anexa o XLS da fatura à baixa (já renomeado na origem ao iniciar o lote).
+
+        Falha no anexo não impede a baixa: vai para o log, e o anexo pode ser posto à mão depois.
+        """
+        fatura = fatura_do_debito(pagamento, getattr(self, "faturas_cartao", None) or [])
+        caminho = str((fatura or {}).get("caminho_arquivo") or "")
+        if not os.path.exists(caminho):
+            logging.warning("Fatura do cartão de %s sem o arquivo XLS: baixa segue sem anexo.",
+                            valor_siga(pagamento.valor))
+            return
+        try:
+            entrada = page.locator('.modal.in #f_anexos')
+            if entrada.count() == 0:
+                entrada = page.locator('.modal.in input[type="file"]').first
+            entrada.set_input_files(caminho)
+            logging.info("Fatura do cartão anexada: %s.", os.path.basename(caminho))
+            time.sleep(1)
+        except Exception as e:
+            logging.warning(f"Não consegui anexar a fatura do cartão: {e}", exc_info=True)
 
     def _preencher_data_lote(self, page, data):
         """Digita a data de pagamento; se a TES01519 deixar o campo vazio, põe o valor pelo jQuery."""

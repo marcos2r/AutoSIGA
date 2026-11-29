@@ -9,6 +9,7 @@ from tkinter import messagebox
 
 from bot.siga_bot import SigaBot
 from controllers.localidades_siga import sincronizar_localidades
+from controllers.nome_extrato import conta_siga_da_fatura, nome_extrato, nome_fatura_cartao, renomear
 from controllers.prova_real import moeda
 from controllers.tarifas import RegraTarifa
 from models.faturas_pendentes import FaturasPendentes
@@ -121,7 +122,23 @@ class AcoesSigaMixin:
 
             # Extrato sem transação também entra, só para a prova real do saldo
             lote_valido.append(dados_exec)
+        self._renomear_arquivos_do_lote(lote_valido)
         return lote_valido
+
+    def _renomear_arquivos_do_lote(self, lote_valido):
+        """Renomeia na origem os extratos e as faturas do cartão com a conta do SIGA, a CC e o período.
+
+        O banco baixa os arquivos com nomes genéricos; o novo nome volta para o card e para a
+        fatura, para o anexo da baixa do cartão sair com ele.
+        """
+        for card, dados_exec in zip(self.cards_lote, lote_valido, strict=True):
+            conta = dados_exec["conta_siga_aplicacao" if dados_exec.get("tipo_extrato") == "APLICACAO"
+                               else "conta_siga_corrente"]
+            novo = renomear(dados_exec.get("caminho_arquivo", ""), nome_extrato(dados_exec, conta))
+            dados_exec["caminho_arquivo"] = card.dados_extrato["caminho_arquivo"] = novo
+        for fatura in getattr(self, "faturas_cartao", []):
+            nome = nome_fatura_cartao(fatura, conta_siga_da_fatura(fatura, lote_valido))
+            fatura["caminho_arquivo"] = renomear(fatura.get("caminho_arquivo", ""), nome)
 
     def iniciar_importacao_ofertas(self, event=None):
         """Importa no SIGA (TES05602) o TXT de ofertas de cada conta corrente do lote."""

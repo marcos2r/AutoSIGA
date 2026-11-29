@@ -24,7 +24,8 @@ def test_lista_so_as_vencidas_nao_pagas_da_mais_antiga_para_a_mais_nova():
     itens = provisoes_vencidas(LINHAS, "ADM - CENTRO", "31/10/2026")
     assert [(p.numero, p.a_pagar, p.dias_atraso) for p in itens] == [("2", 600.0, 56), ("1", 100.0, 21),
                                                                      ("5", 30.0, 11)]
-    assert periodo_de_leitura("31/10/2026") == ("01/01/2023", "31/10/2026")
+    assert periodo_de_leitura("31/10/2026") == ("01/07/2026", "31/10/2026")
+    assert periodo_de_leitura("15/02/2027") == ("01/11/2026", "15/02/2027")
     assert periodo_de_leitura("") is None
 
 
@@ -74,6 +75,6 @@ def test_le_uma_vez_por_localidade_e_falha_vira_alerta():
     bot, tele = BotFalso(), {}
     bot._relatorio_provisoes_vencidas(None, tele, "ADM - CENTRO", "31/10/2026")
     bot._relatorio_provisoes_vencidas(None, tele, "ADM - CENTRO", "31/10/2026")
-    assert bot.lidas == [("01/01/2023", "31/10/2026")] and len(tele["provisoes_vencidas"]) == 3
+    assert bot.lidas == [("01/07/2026", "31/10/2026")] and len(tele["provisoes_vencidas"]) == 3
     BotFalso(falhar=True)._relatorio_provisoes_vencidas(None, tele, "ADM - SUL", "31/10/2026")
     assert tele["provisoes_vencidas_painel"][1][0] == "alerta" and tele["provisoes_vencidas_locais"][-1] == "ADM - SUL"

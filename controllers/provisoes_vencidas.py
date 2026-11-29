@@ -15,7 +15,7 @@ from typing import Any
 
 from controllers.prova_real import moeda, valor_br
 
-ANOS_ATRAS = 3  # janela de vencimento lida: mais que isso deixa a leitura da grade lenta
+MESES_ATRAS = 4  # janela de vencimento lida, contando o mês da data final; maior deixa a leitura lenta
 _CABECALHO = ["Localidade", "Vencimento", "Dias em Atraso", "Nº Doc.", "Fornecedor", "Vlr. Parcela",
               "Vlr. Pago", "Vlr. a Pagar", "Status"]
 
@@ -46,11 +46,15 @@ def _data(texto: str) -> datetime | None:
 
 
 def periodo_de_leitura(ate: str) -> tuple[str, str] | None:
-    """Vencimentos a ler na TES01501: de `ANOS_ATRAS` anos antes até `ate` ("dd/mm/aaaa")."""
+    """Vencimentos a ler na TES01501: do dia 1º de `MESES_ATRAS` meses (contando o mês de `ate`) até `ate`.
+
+    Ex.: ate = 31/10/2026 lê de 01/07/2026 a 31/10/2026 (julho, agosto, setembro e outubro).
+    """
     fim = _data(ate)
     if fim is None:
         return None
-    return f"01/01/{fim.year - ANOS_ATRAS}", fim.strftime("%d/%m/%Y")
+    ano, mes = divmod(fim.year * 12 + fim.month - 1 - (MESES_ATRAS - 1), 12)
+    return f"01/{mes + 1:02d}/{ano}", fim.strftime("%d/%m/%Y")
 
 
 def provisoes_vencidas(linhas: list[dict[str, Any]] | None, localidade: str, ate: str) -> list[ProvisaoVencida]:

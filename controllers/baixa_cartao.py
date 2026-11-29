@@ -91,7 +91,7 @@ def decidir_fatura(debito: PagamentoExtrato, fatura: dict[str, Any] | None,
                       if p.guid not in usadas and p not in escolhidas and abs(p.valor - compra["valor"]) <= TOLERANCIA
                       and (pv := _data(p.vencimento)) is not None and ini <= pv <= fim]
         do_mesmo = [p for p in candidatas if mesmo_fornecedor(compra["descricao"], p.fornecedor)]
-        lista = do_mesmo or candidatas
+        lista = _desempatar(do_mesmo or candidatas)
         if len(lista) == 1:
             escolhidas.append(lista[0])
         elif lista:
@@ -126,6 +126,19 @@ def decidir_fatura(debito: PagamentoExtrato, fatura: dict[str, Any] | None,
     if status <= {LANCADO, APROVADO}:
         return DecisaoPagamento(debito, BAIXAR, descricao, tuple(escolhidas))
     return DecisaoPagamento(debito, EMPATE, f"{descricao} com situações misturadas no SIGA ({', '.join(sorted(status))})")
+
+
+def _desempatar(lista: list[ParcelaSiga]) -> list[ParcelaSiga]:
+    """Entre provisões iguais (mesmo valor e data), a paga já saiu numa fatura anterior: fica a pendente.
+
+    Se todas estão pagas, a fatura já foi baixada e qualquer uma serve (nada é lançado).
+    """
+    if len(lista) < 2:
+        return lista
+    pendentes = [p for p in lista if p.status != PAGO]
+    if len(pendentes) == 1:
+        return pendentes
+    return lista[:1] if not pendentes else lista
 
 
 def _com_desconto(compra: dict[str, Any], parcelas: list[ParcelaSiga], usadas: set[str],

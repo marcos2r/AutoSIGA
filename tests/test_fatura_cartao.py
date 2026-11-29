@@ -88,6 +88,16 @@ def test_compra_sem_provisao_ou_empate_vira_pendencia():
     assert bc.decidir_fatura(DEBITO, fatura(), duas).acao == EMPATE
 
 
+def test_empate_desfeito_pela_provisao_ja_paga():
+    base = [parcela("101", "DELICATESSEN PANIFICADORA LTDA", 182.12)]
+    uma_paga = base + [parcela("201", "PAIVINHA A", 990.0, status=bc.PAGO), parcela("202", "PAIVINHA B", 990.0)]
+    d = bc.decidir_fatura(DEBITO, fatura(), uma_paga)
+    assert d.acao == BAIXAR and [p.numero for p in d.parcelas] == ["101", "202"]
+    todas_pagas = [parcela("101", "DELICATESSEN PANIFICADORA LTDA", 182.12, status=bc.PAGO),
+                   parcela("201", "PAIVINHA A", 990.0, status=bc.PAGO), parcela("202", "PAIVINHA B", 990.0, status=bc.PAGO)]
+    assert bc.decidir_fatura(DEBITO, fatura(), todas_pagas).acao == bc.JA_BAIXADA
+
+
 def test_sem_xls_da_fatura_avisa():
     d = bc.decidir_fatura(DEBITO, None, [])
     assert d.acao == SEM_PROVISAO and "XLS" in d.motivo

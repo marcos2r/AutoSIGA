@@ -138,7 +138,8 @@ class AcoesSigaMixin:
             dados_exec["caminho_arquivo"] = card.dados_extrato["caminho_arquivo"] = novo
         for fatura in getattr(self, "faturas_cartao", []):
             nome = nome_fatura_cartao(fatura, conta_siga_da_fatura(fatura, lote_valido))
-            fatura["caminho_arquivo"] = renomear(fatura.get("caminho_arquivo", ""), nome)
+            # Fatura aberta no Excel não renomeia: o anexo sai de uma cópia com o nome novo
+            fatura["caminho_arquivo"] = renomear(fatura.get("caminho_arquivo", ""), nome, copiar_se_falhar=True)
 
     def iniciar_importacao_ofertas(self, event=None):
         """Importa no SIGA (TES05602) o TXT de ofertas de cada conta corrente do lote."""

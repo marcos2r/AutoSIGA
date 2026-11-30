@@ -36,3 +36,18 @@ def test_renomeia_na_origem_sem_sobrescrever_e_e_estavel(tmp_path):
     assert novo.endswith("NOVO (2).ofx") and not origem.exists() and ocupado.read_text() == "outro"
     assert renomear(novo, "NOVO.ofx") == novo           # rodar de novo não muda o nome
     assert renomear(str(tmp_path / "sumiu.ofx"), "X.ofx").endswith("sumiu.ofx")
+
+
+def test_fatura_travada_sai_por_copia_com_o_nome_novo(tmp_path, monkeypatch):
+    import os
+    origem = tmp_path / "cartao_58424-6.xls"
+    origem.write_text("fatura")
+
+    def travado(*_):
+        raise PermissionError("arquivo aberto no Excel")
+
+    monkeypatch.setattr(os, "rename", travado)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path / "tmp"))
+    assert renomear(str(origem), "NOVO.xls") == str(origem)            # extrato: fica com o nome antigo
+    copia = renomear(str(origem), "NOVO.xls", copiar_se_falhar=True)   # fatura: cópia para o anexo
+    assert os.path.basename(copia) == "NOVO.xls" and open(copia).read() == "fatura" and origem.exists()

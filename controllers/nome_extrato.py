@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import tempfile
 from typing import Any
 
 from controllers.anexo_fatura import _limpar
@@ -70,11 +72,16 @@ def conta_siga_da_fatura(fatura: dict[str, Any], lote: list[dict[str, Any]]) -> 
     return ""
 
 
-def renomear(caminho: str, novo_nome: str) -> str:
+def renomear(caminho: str, novo_nome: str, copiar_se_falhar: bool = False) -> str:
     """Renomeia o arquivo na mesma pasta; devolve o caminho final (o antigo se não deu).
 
     Nome já ocupado por outro arquivo ganha " (2)", " (3)"... Arquivo aberto em outro programa
-    ou sem permissão fica com o nome antigo e vai para o log, sem parar o lote.
+    (o Excel trava o XLS aberto) ou sem permissão fica com o nome antigo e vai para o log, sem
+    parar o lote.
+
+    Args:
+        copiar_se_falhar: Se não der para renomear, devolve uma cópia com o nome novo numa pasta
+            temporária. É o que vai anexado ao SIGA: o anexo sai com o nome certo mesmo assim.
     """
     if not caminho or not os.path.exists(caminho):
         return caminho
@@ -90,6 +97,19 @@ def renomear(caminho: str, novo_nome: str) -> str:
         os.rename(caminho, destino)
     except OSError as e:
         logging.warning("Não consegui renomear %s para %s: %s", os.path.basename(caminho), novo_nome, e)
-        return caminho
+        return _copia_temporaria(caminho, novo_nome) if copiar_se_falhar else caminho
     logging.info("Arquivo renomeado: %s -> %s", os.path.basename(caminho), os.path.basename(destino))
     return destino
+
+
+def _copia_temporaria(caminho: str, novo_nome: str) -> str:
+    """Copia o arquivo para %TEMP%/AutoSIGA_anexos com o nome novo; o original se a cópia falhar."""
+    try:
+        pasta = os.path.join(tempfile.gettempdir(), "AutoSIGA_anexos")
+        os.makedirs(pasta, exist_ok=True)
+        destino = shutil.copy2(caminho, os.path.join(pasta, novo_nome))
+    except OSError as e:
+        logging.warning("Também não consegui copiar %s com o nome novo: %s", os.path.basename(caminho), e)
+        return caminho
+    logging.info("Anexo sai pela cópia com o nome novo: %s", novo_nome)
+    return str(destino)

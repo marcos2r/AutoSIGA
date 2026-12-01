@@ -134,13 +134,34 @@ class OfertasMixin:
         # O campo Executar carrega /TES/TES05601.aspx, que dá 404 (a rotina do front novo só
         # existe em Programa.aspx) e deixa a Área de Trabalho na tela: abre pelo link do menu.
         self.esperar_loading(page)
-        page.goto(URL_IMPORTACAO_EXTRATO)
-        page.wait_for_load_state("domcontentloaded")
-        self.esperar_loading(page)
         frame = page.frame_locator(SELETOR_IFRAME)
-        frame.locator('button:has-text("Novo"):visible, a:has-text("Novo"):visible').first.wait_for(state="visible", timeout=30000)
-        time.sleep(2)
-        return frame
+        # Já na tela (logo após ler as contas do Banco): reaproveita. Recarregar em seguida
+        # deixou o front novo em branco em 01/12/2026, só com o rodapé "TES05601 - Versão".
+        if "TES05601" in (page.url or "") and self._botao_novo_visivel(frame, 3000):
+            return frame
+        for tentativa in (1, 2):
+            if tentativa == 1:
+                page.goto(URL_IMPORTACAO_EXTRATO)
+            else:
+                logging.warning("[Ofertas] TES05601 abriu em branco; recarregando a tela.")
+                page.reload()
+            page.wait_for_load_state("domcontentloaded")
+            self.esperar_loading(page)
+            if self._botao_novo_visivel(frame, 30000):
+                time.sleep(2)
+                return frame
+        raise RuntimeError("A tela de Importação de Extrato (TES05601) não carregou o botão Novo após recarregar.")
+
+    @staticmethod
+    def _botao_novo_visivel(frame, timeout_ms):
+        """Espera o botão Novo da TES05601 aparecer; False se não aparecer no prazo."""
+        try:
+            frame.locator('button:has-text("Novo"):visible, a:has-text("Novo"):visible').first.wait_for(
+                state="visible", timeout=timeout_ms)
+            return True
+        except Exception as e:
+            logging.debug(f"[Ofertas] Botão Novo não apareceu em {timeout_ms} ms: {e}")
+            return False
 
     def _ler_grade_importacoes(self, frame):
         """Retorna o texto de cada linha da grade de importações (Número, Data, Arquivo, Valor), em todas as páginas."""

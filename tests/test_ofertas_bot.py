@@ -165,3 +165,60 @@ def test_fluxo_ofertas_pula_conta_fora_da_lista_sem_abrir_a_tela(monkeypatch):
     assert leituras == [1]
     assert importadas == ["10129"]
     assert "Conta sem importação: 1" in mensagens[0] and "Falhas: 0" in mensagens[0]
+
+
+class _PaginaImportacao:
+    """Imita a page do SIGA: conta goto/reload e diz em quais cargas o botão Novo aparece."""
+
+    def __init__(self, url, novo_por_carga):
+        self.url = url
+        self.novo_por_carga = list(novo_por_carga)
+        self.cargas = []
+
+    def goto(self, url):
+        self.url = url
+        self.cargas.append("goto")
+
+    def reload(self):
+        self.cargas.append("reload")
+
+    def wait_for_load_state(self, _estado):
+        pass
+
+    def frame_locator(self, _seletor):
+        return "frame"
+
+
+def _abrir(monkeypatch, page, ja_visivel):
+    bot = _bot()
+    monkeypatch.setattr(bot, "esperar_loading", lambda p: None)
+    monkeypatch.setattr(ofertas.time, "sleep", lambda s: None)
+    respostas = iter([ja_visivel] if "TES05601" in page.url else [])
+
+    def visivel(frame, timeout_ms):
+        if timeout_ms == 3000:
+            return next(respostas)
+        return page.novo_por_carga.pop(0)
+
+    monkeypatch.setattr(bot, "_botao_novo_visivel", visivel)
+    return bot._abrir_importacao_extrato(page)
+
+
+def test_importacao_reaproveita_tela_ja_aberta(monkeypatch):
+    page = _PaginaImportacao(ofertas.URL_IMPORTACAO_EXTRATO, [])
+    assert _abrir(monkeypatch, page, ja_visivel=True) == "frame"
+    assert page.cargas == []
+
+
+def test_importacao_recarrega_quando_front_abre_em_branco(monkeypatch):
+    page = _PaginaImportacao("https://siga/Area", [False, True])
+    assert _abrir(monkeypatch, page, ja_visivel=None) == "frame"
+    assert page.cargas == ["goto", "reload"]
+
+
+def test_importacao_falha_se_continuar_em_branco(monkeypatch):
+    import pytest
+
+    page = _PaginaImportacao("https://siga/Area", [False, False])
+    with pytest.raises(RuntimeError, match="TES05601"):
+        _abrir(monkeypatch, page, ja_visivel=None)

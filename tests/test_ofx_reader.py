@@ -131,3 +131,17 @@ def test_acento_do_ofx_gravado_em_utf8_com_charset_1252_e_corrigido():
     assert _corrigir_acentos("Alsidnei AndrÃ© da Silva") == "Alsidnei André da Silva"
     assert _corrigir_acentos("DEBITO EMISSÃO TED") == "DEBITO EMISSÃO TED"   # já certo, fica como está
     assert _corrigir_acentos("PAGAMENTO PIX") == "PAGAMENTO PIX"
+
+
+def test_fim_do_periodo_dia_1_sem_transacao_volta_para_o_mes_anterior():
+    from datetime import date
+
+    datas = [date(2026, 11, 12), date(2026, 11, 30)]
+    # Sicredi baixado em 01/12: DTEND 01/12 sem transação em dezembro
+    assert OfxReader._fim_do_periodo(date(2026, 12, 1), datas, date(2026, 11, 1)) == date(2026, 11, 30)
+    # Com transação no dia 1º, dezembro vale
+    assert OfxReader._fim_do_periodo(date(2026, 12, 1), [*datas, date(2026, 12, 1)]) == date(2026, 12, 1)
+    # Fim no meio do mês fica como está
+    assert OfxReader._fim_do_periodo(date(2026, 11, 30), datas) == date(2026, 11, 30)
+    # Extrato só do dia 1º não volta para antes do início
+    assert OfxReader._fim_do_periodo(date(2026, 12, 1), [], date(2026, 12, 1)) == date(2026, 12, 1)

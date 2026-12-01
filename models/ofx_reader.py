@@ -6,6 +6,7 @@ comumente gerados por bancos contendo o extrato bancário financeiro.
 Utiliza a biblioteca 'ofxparse' para traduzir o XML contido no OFX em objetos Python.
 """
 
+from datetime import date, timedelta
 from typing import Any
 
 from ofxparse import OfxParser
@@ -104,7 +105,7 @@ class OfxReader:
             "saldo_atual": float(saldo) if saldo is not None else None,
             "data_saldo": data_saldo.strftime("%d/%m/%Y") if saldo is not None and data_saldo else None,
             "data_inicial": extrato.start_date.strftime("%d/%m/%Y") if hasattr(extrato, 'start_date') and extrato.start_date else None,
-            "data_final": extrato.end_date.strftime("%d/%m/%Y") if hasattr(extrato, 'end_date') and extrato.end_date else None,
+            "data_final": None,
             "transacoes": []
         }
 
@@ -128,7 +129,34 @@ class OfxReader:
                 "historico": OfxReader._montar_historico(descricao, nome)
             })
 
+        fim = getattr(extrato, 'end_date', None)
+        datas = [tx.date.date() for tx in extrato.transactions if tx.date]
+        inicio = getattr(extrato, 'start_date', None)
+        fim_real = OfxReader._fim_do_periodo(fim.date(), datas, inicio.date() if inicio else None) if fim else None
+        dados_ofx["data_final"] = fim_real.strftime("%d/%m/%Y") if fim_real else None
         return dados_ofx
+
+    @staticmethod
+    def _fim_do_periodo(fim: date, datas: list[date], inicio: date | None = None) -> date:
+        """
+        Corrige o fim do período quando o banco grava o dia seguinte ao último.
+
+        O Sicredi, com o extrato baixado em 01/12, grava DTEND 01/12 00:00 sem nenhuma
+        transação em dezembro; a competência do lote (mês da data final) virava 12 e as
+        baixas de 30/11 esbarravam em "fora da Competência". Dia 1º sem transação nele
+        volta para o último dia do mês anterior.
+
+        Args:
+            fim (date): Data do DTEND.
+            datas (list[date]): Datas das transações do extrato.
+            inicio (date | None): Data do DTSTART; o fim nunca volta para antes dela.
+
+        Returns:
+            date: O fim do período que vale para a competência.
+        """
+        if fim.day == 1 and fim not in datas and (inicio is None or inicio < fim):
+            return fim - timedelta(days=1)
+        return fim
 
     @staticmethod
     def _montar_historico(descricao: str, nome: str) -> str:

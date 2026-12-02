@@ -78,8 +78,8 @@ def test_pdf_extractor_new_patterns():
 def test_referencia_dos_pdfs_baixados_do_site():
     from models.pdf_extractor import _referencia_do_site
     # Por extenso, colada no vencimento, e abreviada antes dele (dois layouts do site)
-    assert _referencia_do_site("1.020.186.051-43\nNovembro / 202626/11/2026 R$ 504,28\n") == "11/2026"
-    assert _referencia_do_site("1.800.763.051-01\nOUT/2026 16/11/2026 R$ 299,18\n") == "10/2026"
+    assert _referencia_do_site("1.111.222.051-33\nNovembro / 202626/11/2026 R$ 504,28\n") == "11/2026"
+    assert _referencia_do_site("1.444.555.051-66\nOUT/2026 16/11/2026 R$ 299,18\n") == "10/2026"
     assert _referencia_do_site("Março / 202610/03/2026 R$ 10,00") == "03/2026"
     assert _referencia_do_site("sem referência 16/11/2026 R$ 299,18") == ""
 

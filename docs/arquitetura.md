@@ -49,7 +49,7 @@ Localizado em `/bot`. Devido à natureza robusta e assíncrona do Playwright, a 
 ### 4. View (Interface Gráfica)
 Localizado em `/ui`.
 - **`main_window.py`**: É o antigo arquivo gigante, agora purgado de regras de negócio. Usa o `CustomTkinter` para renderizar uma interface limpa. Mantém só janela e layout; o resto vem de mixins: `credenciais.py` (Keyring e `ModalCredenciais`), `lote_extratos.py` (arquivos e validação do lote), `acoes_siga.py` (thread do bot e callbacks via `self.after(0, ...)`), `dashboard.py` (prévia dos lançamentos, quando a revisão está ligada, produtividade e prova real), `catalogo_siga.py` (faixa "Buscar no SIGA" e "Confirmar sugestões"). O card de conta fica em `card_conta_extrato.py` e as cores, tiradas do tema do SIGA, em `tema.py`.
-- **`panel_energia.py`** e **`modais_energia.py`**: Aba Energia (configuração do e-mail e lista de faturas pendentes) e seus modais (localidades, mapeamento de UCs e a pergunta de UC nova).
+- **`panel_energia.py`** e **`modais_energia.py`**: Aba Energia (configuração do e-mail, "Importar PDFs do site" para as faturas que não chegam por e-mail e lista de faturas pendentes) e seus modais (localidades, mapeamento de UCs e a pergunta de UC nova).
 - **Thread-Safety**: Todo acesso à UI vindo do Bot passa pelo método `self.after(0, ...)`, garantindo que apenas a *Main Thread* pinte os pixels na tela.
 
 ## 🚀 Como Iniciar

@@ -78,3 +78,13 @@ def test_le_uma_vez_por_localidade_e_falha_vira_alerta():
     assert bot.lidas == [("01/07/2026", "31/10/2026")] and len(tele["provisoes_vencidas"]) == 3
     BotFalso(falhar=True)._relatorio_provisoes_vencidas(None, tele, "ADM - SUL", "31/10/2026")
     assert tele["provisoes_vencidas_painel"][1][0] == "alerta" and tele["provisoes_vencidas_locais"][-1] == "ADM - SUL"
+
+
+def test_nomes_diferentes_da_mesma_localidade_do_siga_leem_uma_vez():
+    # Cartões "DOURADOS - MS" e "DOURADOS": o SIGA casa por "contém" e abre a mesma localidade
+    bot, tele = BotFalso(), {}
+    bot._ler_contexto = lambda page: ("ADM - DOURADOS - MS", "11/2026")
+    bot._relatorio_provisoes_vencidas(None, tele, "ADM - DOURADOS - MS", "30/11/2026")
+    bot._relatorio_provisoes_vencidas(None, tele, "ADM - DOURADOS", "30/11/2026")
+    assert len(bot.lidas) == 1 and tele["provisoes_vencidas_locais"] == ["ADM - DOURADOS - MS"]
+    assert len(tele["provisoes_vencidas_painel"]) == 1

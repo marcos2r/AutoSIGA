@@ -26,11 +26,20 @@ class ProvisoesVencidasMixin:
         itens = telemetria_lote.setdefault("provisoes_vencidas", [])
         locais = telemetria_lote.setdefault("provisoes_vencidas_locais", [])
         falhas = telemetria_lote.setdefault("provisoes_vencidas_falhas", {})
+        lidas = telemetria_lote.setdefault("provisoes_vencidas_lidas", set())
         if localidade in locais:
             return
         periodo = periodo_de_leitura(ate)
         if periodo is None or not self.browser_aberto:
             return
+        # Cartões com nomes diferentes ("DOURADOS - MS" e "DOURADOS") abrem a mesma localidade no SIGA,
+        # que casa o nome por "contém": a chave é a localidade que o cabeçalho do SIGA mostra.
+        contexto = self._ler_contexto(page) if hasattr(self, "_ler_contexto") else None
+        chave = contexto[0] if contexto else localidade.upper()
+        if chave in lidas:
+            logging.info("Provisões vencidas de %s já lidas como %s; não repete.", localidade, chave)
+            return
+        lidas.add(chave)
         locais.append(localidade)
         self.update_status(f"📌 Lendo as provisões vencidas sem baixa de {localidade}...", "#428BCA")
         try:

@@ -13,7 +13,7 @@ import time
 from bot.extratos import MesFechadoError
 from controllers.matriz_extrato import projetar
 from controllers.prova_real import moeda
-from controllers.transferencias_internas import parear
+from controllers.transferencias_internas import parear, soltas_fora_do_siga
 
 # Histórico da transferência: o destino da TES01704 já vem bloqueado em "032 - TRANSFER..."
 HISTORICO_TRANSFERENCIA = "032"
@@ -32,10 +32,16 @@ class TransferenciasInternasMixin:
         if self._pares_transf:
             logging.info(f"{len(self._pares_transf)} transferência(s) entre contas pareada(s) no lote.")
 
-    def avisos_transferencias(self, conta_siga):
-        """Pontas soltas desta conta, como frases para o painel."""
+    def avisos_transferencias(self, conta_siga, grade=None):
+        """Pontas soltas desta conta que ainda não estão no SIGA, como frases para o painel.
+
+        Args:
+            conta_siga: Conta do SIGA do extrato.
+            grade: Grade da TES01701 relida na conferência; a ponta que já aparece nela não é avisada.
+        """
+        soltas = [s for s in getattr(self, "_soltas_transf", []) if s.conta_siga == conta_siga]
         return [f"Transferência de {s.data} ({moeda(s.valor)}) não lançada: {s.motivo}."
-                for s in getattr(self, "_soltas_transf", []) if s.conta_siga == conta_siga]
+                for s in soltas_fora_do_siga(soltas, grade)]
 
     def _lancar_transferencias(self, page, transferencias, conta_alvo, dados, telemetria_lote):
         """Pede a prévia (se ligada), grava e acrescenta à matriz do extrato o que foi gravado.

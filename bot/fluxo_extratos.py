@@ -164,7 +164,7 @@ class FluxoExtratosMixin:
             bool: True se o extrato foi consultado no SIGA; False se foi pulado.
         """
         self.dados_processados = dados
-        dados["baixas_cp"] = None  # de uma execução anterior do mesmo lote, não vale mais
+        dados["baixas_cp"] = dados["extrato_siga"] = None  # de uma execução anterior do mesmo lote, não vale mais
         self.localidade_selecionada = dados["localidade_selecionada"]
         self.tipo_alvo = dados["tipo_adm"]
         self.nome_alvo = dados["nome_adm"]
@@ -338,7 +338,7 @@ class FluxoExtratosMixin:
             conta_id=str(dados.get("conta_id", "")), conta_siga=conta_siga or "",
             localidade=dados.get("localidade_selecionada", ""), tipo=dados.get("tipo_extrato", ""),
             situacao=situacao, lancados=lancados, pendentes=pendentes, sobras=sobras, baixas=baixas, faltas=faltas,
-            periodo=_periodo(dados), baixas_cp=dados.get("baixas_cp"), avisos=avisos_do_extrato(dados, faltas) + self.avisos_transferencias(conta_siga or ""),
+            periodo=_periodo(dados), baixas_cp=dados.get("baixas_cp"), avisos=avisos_do_extrato(dados, faltas) + self.avisos_transferencias(conta_siga or "", dados.get("extrato_siga")),
             duplicidades=duplicidades(sobras, dados.get("extrato_siga")) if sobras else [])
         if saldo is not None:
             resultado.saldo = saldo

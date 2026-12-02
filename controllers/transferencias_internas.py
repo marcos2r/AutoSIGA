@@ -127,3 +127,20 @@ def a_lancar(pares: list[TransferenciaInterna], conta_siga: str,
         else:
             faltam.append(t)
     return faltam
+
+
+def soltas_fora_do_siga(soltas: list[PontaSolta], grade: list[dict[str, Any]] | None) -> list[PontaSolta]:
+    """Pontas soltas que o SIGA ainda não tem: mesma data e mesmo valor, com o mesmo sinal, na grade.
+
+    A que já foi lançada (por outra pessoa ou como Transf. Numerários) não é pendência e não vai
+    para o painel. Cada linha da grade cobre uma ponta só.
+    """
+    livres = normalizar_linhas_siga(grade)
+    faltam = []
+    for s in soltas:
+        achado = next((m for m in livres if m.data == s.data and abs(m.valor - s.valor) <= TOLERANCIA), None)
+        if achado is None:
+            faltam.append(s)
+        else:
+            livres.remove(achado)
+    return faltam

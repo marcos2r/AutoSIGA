@@ -59,3 +59,20 @@ def test_prepara_pares_do_lote_e_avisa_pontas_soltas():
     avisos = robo.avisos_transferencias("10130")
     assert len(avisos) == 1 and "55.000,00" in avisos[0]
     assert robo.avisos_transferencias("10123") == []
+
+
+def test_aviso_some_quando_a_ponta_ja_esta_no_siga():
+    from controllers.transferencias_internas import MOTIVO_OUTRO_CNPJ
+
+    robo = RoboFalso(lote=[])
+    robo._soltas_transf = [PontaSolta("10125", "12/11/2026", -75.0, "TRANSF", MOTIVO_OUTRO_CNPJ),
+                           PontaSolta("10125", "12/11/2026", -1040.0, "TRANSF", MOTIVO_OUTRO_CNPJ),
+                           PontaSolta("10125", "23/11/2026", -1320.0, "TRANSF", MOTIVO_OUTRO_CNPJ)]
+    grade = [{"data": "12/11/2026", "entrada": "", "saida": "75,00"},
+             {"data": "12/11/2026", "entrada": "1.040,00", "saida": ""},  # sinal trocado: não é a mesma
+             {"data": "23/11/2026", "entrada": "", "saida": "1.320,00"}]
+
+    avisos = robo.avisos_transferencias("10125", grade)
+
+    assert len(avisos) == 1 and "1.040,00" in avisos[0]
+    assert len(robo.avisos_transferencias("10125")) == 3  # sem leitura do SIGA, avisa tudo

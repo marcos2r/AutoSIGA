@@ -317,8 +317,10 @@ class EnergiaMixin:
 
                     input_obs = page.locator('input[name="f_observacao1"]')
                     if input_obs.count() > 0:
-                        input_obs.fill("")
-                        input_obs.type(obs_texto)
+                        # fill() grava o texto de uma vez: digitar tecla a tecla (type) às vezes
+                        # embaralhava o começo com as letras acentuadas ("ÃÉ39.051-02 - REF ...")
+                        input_obs.fill(obs_texto)
+                        input_obs.dispatch_event("change")
                         time.sleep(0.5)
 
                     # 11. Provisionamento - Conta de Provisão / Crédito (Select2)
@@ -347,12 +349,11 @@ class EnergiaMixin:
                         # o caminho e o arquivo só é lido ao gravar. A pasta faturas_temporarias
                         # é limpa na próxima importação de energia.
 
-                    # Salvar (F para fechar no último/único, N para novo)
-                    is_ultimo = (i == len(faturas) - 1)
-                    if is_ultimo:
-                        btn_gravar = page.locator('button.btn-salvar[data-comando="F"]')
-                    else:
-                        btn_gravar = page.locator('button.btn-salvar[data-comando="N"]')
+                    # Sempre "Salvar" (F), nunca "Salvar e Novo": cada fatura reabre a TES01502 de
+                    # qualquer jeito, e o formulário em branco do "Novo" nasce com a data de hoje; fora
+                    # da competência de trabalho (ex: dia 02/12 com 11/2026) o SIGA pergunta "Deseja
+                    # continuar?" e a janela bloqueia a troca de competência da fatura seguinte.
+                    btn_gravar = page.locator('button.btn-salvar[data-comando="F"]')
 
                     # Antes de gravar, fecha qualquer modal de Atenção que possa ter brotado (ex: soma de parcelas)
                     try:

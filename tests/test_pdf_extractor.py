@@ -82,3 +82,15 @@ def test_referencia_dos_pdfs_baixados_do_site():
     assert _referencia_do_site("1.800.763.051-01\nOUT/2026 16/11/2026 R$ 299,18\n") == "10/2026"
     assert _referencia_do_site("Março / 202610/03/2026 R$ 10,00") == "03/2026"
     assert _referencia_do_site("sem referência 16/11/2026 R$ 299,18") == ""
+
+
+def test_consumo_sai_so_das_linhas_inequivocas():
+    from models.pdf_extractor import _consumo_kwh
+    # Site: quantidade em formato americano na linha do item
+    assert _consumo_kwh("Consumo em kWh KWH 1,200.00 1,309830 1.571,80 120,67") == "1200"
+    # Taxa mínima: "Custo de Disponibilidade KWH 130,98" é valor em R$; o consumo vem da leitura
+    assert _consumo_kwh("Custo de Disponibilidade KWH 130,98 10,05\nkWh Total 58 88 1 30") == "30"
+    assert _consumo_kwh("Energia ativa em kWh Ponta 25.907 26.007 1 100 Art. 41") == "100"
+    # E-mail: a quantidade sozinha na linha; a tabela de valores antes não conta
+    assert _consumo_kwh("Consumo kWh 168,39\nKWH 152,00\nKWH Ponta 152,0012.734,00") == "152"
+    assert _consumo_kwh("Custo de Disponibilidade KWH 130,98 10,05") == ""

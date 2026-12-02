@@ -33,6 +33,36 @@ _RE_REF_EXTENSO_SITE = re.compile(r'([A-Za-zÇç]{4,9})\s*/\s*(\d{4})\s*\d{2}/\d
 _RE_REF_CURTA_SITE = re.compile(r'\b([A-Za-zÇç]{3})/(\d{4})\s+\d{2}/\d{2}/\d{4}\s+R\$')
 
 
+# Consumo em kWh, só por linhas inequívocas: sem elas fica vazio (melhor que um número errado na
+# observação). As regras genéricas antigas ("Consumo kWh ...", "KWH ...") pegavam valores em R$
+# da tabela de itens, como o "Custo de Disponibilidade KWH 130,98" da fatura de taxa mínima.
+_RES_CONSUMO = (
+    # Site: "Consumo em kWh KWH 385.00 1,309830 504,28 ..."
+    re.compile(r'Consumo em kWh KWH (\d[\d\.,]*) '),
+    # Leitura do medidor, "anterior atual constante consumo":
+    # "Energia ativa em kWh Ponta 25.907 26.007 1 100" ou "kWh Total 58 88 1 30"
+    re.compile(r'Energia ativa em kWh (?:Ponta )?[\d\.]+ [\d\.]+ \d+ (\d+)\b'),
+    re.compile(r'kWh Total \d+ \d+ \d+ (\d+)\b'),
+    # E-mail: a quantidade sozinha na linha, "KWH 152,00"
+    re.compile(r'^KWH (\d[\d\.]*,\d{2})\s*$', re.MULTILINE),
+)
+
+
+def _consumo_kwh(texto: str) -> str:
+    """Consumo em kWh da fatura, sem as casas decimais zeradas ("1,200.00" ou "152,00"); vazio se não achar."""
+    for padrao in _RES_CONSUMO:
+        achado = padrao.search(texto)
+        if achado:
+            consumo = achado.group(1).strip()
+            # Alguns PDFs do site trazem a quantidade no formato americano: "1,200.00", "385.00"
+            if re.fullmatch(r'\d{1,3}(?:,\d{3})*\.\d{2}', consumo):
+                consumo = consumo.replace(",", "").removesuffix(".00")
+            elif consumo.endswith(",00"):  # pt-BR: "152,00" -> "152"
+                consumo = consumo.removesuffix(",00")
+            return consumo
+    return ""
+
+
 def _referencia_do_site(texto: str) -> str:
     """Referência "MM/AAAA" dos PDFs baixados do site da Energisa, ou vazio se não achar."""
     for padrao in (_RE_REF_EXTENSO_SITE, _RE_REF_CURTA_SITE):
@@ -189,12 +219,7 @@ class PdfExtractor:
                 dados["emissao"] = emissao_match.group(1).strip()
 
             # 7. Extração do Consumo (kWh)
-            consumo_match = re.search(r'Consumo kWh\s*[\r\n]*\s*([\d\.,]+)', texto, re.IGNORECASE)
-            if not consumo_match:
-                # Tenta capturar do formato "KWH 100,00" ou "KWH Ponta 100,00"
-                consumo_match = re.search(r'KWH\s*(?:Ponta\s*)?([\d\.,]+)', texto, re.IGNORECASE)
-            if consumo_match:
-                dados["consumo"] = consumo_match.group(1).strip()
+            dados["consumo"] = _consumo_kwh(texto)
 
             # 8. Código de débito automático da UC
             # Padrão: "DÉBITO AUTOMÁTICO UTILIZANDO O CÓDIGO: 0009876543-2". Sem o traço, é o

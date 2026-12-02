@@ -59,7 +59,7 @@ def test_lanca_fatura_e_confirma_na_auditoria(bot_energia):
     assert pagina.valores("#f_documento") == ["F1"]
     assert ("f_centrocusto_rateio", "10-0516") in reg.select2
     assert ("f_fornecedor", "ENERGISA") in reg.select2
-    assert pagina.valores('input[name="f_observacao1"]') == [
+    assert pagina.valores('input[name="f_observacao1"]', "fill") == [
         "PROVISÃO ENERGIA ELÉTRICA - UC 123456 - REF 06/2026 - CONSUMO: 150 kWh"]
     assert reg.gravacoes == 1
     assert ConfigFalsa.processadas == ["F1"]

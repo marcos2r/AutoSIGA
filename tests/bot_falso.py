@@ -30,6 +30,9 @@ class LocatorGravador:
     def type(self, texto, **kwargs):
         self.pagina.acoes.append((self.seletor, "type", texto))
 
+    def dispatch_event(self, evento):
+        self.pagina.acoes.append((self.seletor, "evento", evento))
+
     def set_input_files(self, caminho):
         self.pagina.acoes.append((self.seletor, "upload", caminho))
 

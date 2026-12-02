@@ -136,10 +136,12 @@ class FaturaEnergiaController:
         finally:
             shutil.rmtree(pasta_temp, ignore_errors=True)
 
-        # A mesma fatura pode chegar em dois e-mails (segunda via): fica uma por arquivo
+        # A mesma fatura pode chegar em dois e-mails (segunda via): fica uma por arquivo.
+        # As pendentes (ex: PDFs importados do site, que não chegam por e-mail) entram junto.
         config_mgr = ConfigManager()
         pendentes = FaturasPendentes(config_mgr)
-        candidatas: dict[str, dict] = {}
+        candidatas: dict[str, dict] = {FaturasPendentes.chave(fat): fat for fat in pendentes.listar()
+                                       if competencia_da_fatura(fat) in meses}
         sem_emissao = []
         for fat in lidas:
             competencia = competencia_da_fatura(fat)
@@ -153,6 +155,70 @@ class FaturaEnergiaController:
         valido, pendente = FaturaEnergiaController._classificar_por_uc(
             candidatas.values(), pendentes, config_mgr, log_msg)
         return valido, pendente, sem_emissao
+
+    @staticmethod
+    def importar_pdfs(caminhos: Iterable[str], callback_status=None) -> tuple[list[dict], list[str]]:
+        """Importa faturas baixadas à mão (ex: do site da Energisa), que não chegam por e-mail.
+
+        Cada PDF é lido e guardado em `faturas_energisa/` como os do e-mail (o original fica
+        na pasta dele, renomeado para o mesmo UC_REFERENCIA.pdf) e entra nas pendentes: a próxima "Buscar e lançar" da aba Energia, ou o
+        lote de extratos do período, provisiona a fatura depois de conferir no SIGA.
+
+        Args:
+            caminhos: PDFs escolhidos pelo usuário.
+            callback_status (callable): Função para atualizar status na interface.
+
+        Returns:
+            tuple: (importadas, ignoradas), com os dados das faturas lidas e o nome dos
+            arquivos que não são fatura legível.
+        """
+        def log_msg(msg, cor="#666666"):
+            if callback_status:
+                callback_status(msg, cor)
+            logging.info(msg)
+
+        base_dir = diretorio_base()
+        pasta_temp = os.path.join(base_dir, "faturas_temporarias")
+        pasta_organizada = os.path.join(base_dir, "faturas_energisa")
+        os.makedirs(pasta_temp, exist_ok=True)
+        os.makedirs(pasta_organizada, exist_ok=True)
+        pendentes = FaturasPendentes(ConfigManager())
+        importadas: list[dict] = []
+        ignoradas: list[str] = []
+        try:
+            for i, caminho in enumerate(caminhos):
+                # Lê uma cópia: _extrair_e_organizar apaga o arquivo de entrada
+                copia = os.path.join(pasta_temp, f"importada_{i}.pdf")
+                shutil.copy2(caminho, copia)
+                dados = FaturaEnergiaController._extrair_e_organizar(copia, "", pasta_organizada, log_msg)
+                if not dados:
+                    ignoradas.append(os.path.basename(caminho))
+                    continue
+                pendentes.adicionar(dados)
+                importadas.append(dados)
+                FaturaEnergiaController._renomear_original(caminho, dados["caminho_arquivo"])
+        finally:
+            shutil.rmtree(pasta_temp, ignore_errors=True)
+        log_msg(f"{len(importadas)} fatura(s) de energia importada(s).", "#3C763D")
+        return importadas, ignoradas
+
+    @staticmethod
+    def _renomear_original(caminho: str, caminho_organizado: str) -> None:
+        """Dá ao PDF importado, na pasta onde está, o mesmo nome da cópia organizada (UC_REFERENCIA.pdf).
+
+        Assim o usuário vê na pasta de origem quais faturas já foram importadas. Se já
+        existir outro arquivo com esse nome ou o PDF estiver aberto, mantém o nome original.
+        """
+        destino = os.path.join(os.path.dirname(caminho), os.path.basename(caminho_organizado))
+        if os.path.normcase(os.path.abspath(destino)) == os.path.normcase(os.path.abspath(caminho)):
+            return
+        if os.path.exists(destino):
+            logging.info(f"Fatura importada mantida com o nome original ({destino} já existe): {caminho}")
+            return
+        try:
+            os.rename(caminho, destino)
+        except OSError as erro:
+            logging.warning(f"Não consegui renomear a fatura importada {caminho}: {erro}")
 
     @staticmethod
     def _classificar_por_uc(candidatas: Iterable[dict], pendentes: FaturasPendentes, config_mgr: ConfigManager,

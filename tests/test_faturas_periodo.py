@@ -222,3 +222,39 @@ def test_reaviso_de_vencimento_e_ignorado_sem_alerta_vermelho_na_barra_de_status
     assert resultado is None
     assert not reaviso.exists()
     assert mensagens_ui == []
+
+
+def test_pdfs_importados_do_site_entram_nas_pendentes_e_no_lote_do_periodo(tmp_path, monkeypatch):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    fatura, outro = downloads / "download (1).pdf", downloads / "download (2).pdf"
+    fatura.write_bytes(b"%PDF-1.4")
+    outro.write_bytes(b"%PDF-1.4")
+    cm, _ = _preparar(tmp_path, monkeypatch, [])
+    lida = _fatura(tmp_path, "89000505136_09_2026.pdf", "06/10/2026")
+    monkeypatch.setattr(FaturaEnergiaController, "_extrair_e_organizar",
+                        staticmethod(lambda copia, *a: None if "_1" in copia else dict(lida)))
+
+    importadas, ignoradas = FaturaEnergiaController.importar_pdfs([str(fatura), str(outro)])
+
+    # O original fica na pasta dele, com o mesmo nome da cópia organizada; o ilegível não muda
+    assert sorted(f.name for f in downloads.iterdir()) == ["89000505136_09_2026.pdf", "download (2).pdf"]
+    assert [f["numero_fatura"] for f in importadas] == ["89000505136_09_2026.pdf"]
+    assert ignoradas == ["download (2).pdf"]
+    assert [p["numero_fatura"] for p in FaturasPendentes(cm).listar()] == ["89000505136_09_2026.pdf"]
+
+    validas, _, _ = FaturaEnergiaController.buscar_faturas_do_periodo(["10/2026"])
+    assert [f["numero_fatura"] for f in validas] == ["89000505136_09_2026.pdf"]
+    assert FaturasPendentes(cm).listar() == []
+    assert FaturaEnergiaController.buscar_faturas_do_periodo(["11/2026"])[0] == []
+
+
+def test_importado_mantem_o_nome_se_ja_existe_outro_igual_na_pasta(tmp_path):
+    (tmp_path / "123_10_2026.pdf").write_bytes(b"outro")
+    original = tmp_path / "download.pdf"
+    original.write_bytes(b"%PDF-1.4")
+
+    FaturaEnergiaController._renomear_original(str(original), str(tmp_path / "org" / "123_10_2026.pdf"))
+
+    assert original.exists()
+    assert (tmp_path / "123_10_2026.pdf").read_bytes() == b"outro"

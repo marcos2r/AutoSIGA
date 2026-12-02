@@ -5,7 +5,9 @@ Configuração do e-mail da Energisa, atalhos para os cadastros e a lista de
 faturas pendentes de mapeamento de UC.
 """
 
-from tkinter import messagebox
+import os
+import threading
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
@@ -66,7 +68,13 @@ class PanelEnergia(ctk.CTkFrame):
         self.btn_ucs = ctk.CTkButton(
             frame_tabelas, text="Mapear UCs", height=32, command=self.abrir_ucs, **secundario
         )
-        self.btn_ucs.pack(side="right", fill="x", expand=True, padx=5)
+        self.btn_ucs.pack(side="left", fill="x", expand=True, padx=5)
+
+        # Faturas que não chegam por e-mail (baixadas do site da Energisa)
+        self.btn_importar_pdfs = ctk.CTkButton(
+            frame_tabelas, text="Importar PDFs do site", height=32, command=self.importar_pdfs, **secundario
+        )
+        self.btn_importar_pdfs.pack(side="left", fill="x", expand=True, padx=5)
 
         # Botão Importar Faturas (ancorado embaixo para continuar visível mesmo com pendências em telas menores)
         self.btn_importar = BotaoPrimario(
@@ -80,7 +88,7 @@ class PanelEnergia(ctk.CTkFrame):
         self.lbl_pendentes = ctk.CTkLabel(self.frame_pendentes, text="", font=("Open Sans", 12, "bold"), text_color=tema.AMARELO_TEXTO)
         self.lbl_pendentes.pack(padx=10, pady=(8, 0), anchor="w")
         ctk.CTkLabel(
-            self.frame_pendentes, text="Clique em Buscar e Lançar para mapear a UC de cada uma.",
+            self.frame_pendentes, text="Clique em Buscar e lançar para lançá-las (e mapear a UC das novas).",
             font=("Open Sans", 10), text_color=tema.CINZA_TEXTO
         ).pack(padx=10, anchor="w")
         self.scroll_pendentes = ctk.CTkScrollableFrame(self.frame_pendentes, fg_color="transparent", height=80)
@@ -96,7 +104,7 @@ class PanelEnergia(ctk.CTkFrame):
             self.frame_pendentes.pack_forget()
             return
 
-        self.lbl_pendentes.configure(text=f"{len(faturas)} fatura(s) aguardando mapeamento de UC")
+        self.lbl_pendentes.configure(text=f"{len(faturas)} fatura(s) aguardando lançamento")
         self.frame_pendentes.pack(padx=15, pady=(0, 5), fill="both", expand=True)
 
         for fat in faturas:
@@ -120,6 +128,41 @@ class PanelEnergia(ctk.CTkFrame):
                 fg_color=tema.AZUL_NAVBAR, hover_color=tema.AZUL_NAVBAR_HOVER, width=60, height=22,
                 command=lambda f=fat: abrir_pdf(f.get("caminho_arquivo", ""), self)
             ).pack(side="right", padx=4, pady=4)
+
+    def importar_pdfs(self):
+        """Escolhe PDFs de fatura baixados do site e os importa numa thread (a leitura demora)."""
+        caminhos = filedialog.askopenfilenames(
+            parent=self, title="Faturas de energia baixadas do site da Energisa",
+            initialdir=os.path.join(os.path.expanduser("~"), "Downloads"),
+            filetypes=[("Faturas em PDF", "*.pdf")])
+        if not caminhos:
+            return
+        self.btn_importar_pdfs.configure(state="disabled", text="Importando...")
+
+        def rodar():
+            try:
+                # Import tardio, como em acoes_siga: o controller puxa as bibliotecas do Gmail
+                from controllers.fatura_energia_controller import FaturaEnergiaController
+                importadas, ignoradas = FaturaEnergiaController.importar_pdfs(caminhos)
+                self.after(0, lambda: self._fim_importacao(importadas, ignoradas))
+            except Exception as erro:
+                self.after(0, lambda e=erro: self._fim_importacao([], [], e))
+
+        threading.Thread(target=rodar, daemon=True).start()
+
+    def _fim_importacao(self, importadas, ignoradas, erro=None):
+        """Mostra o resultado da importação e atualiza a lista de pendentes (thread da UI)."""
+        self.btn_importar_pdfs.configure(state="normal", text="Importar PDFs do site")
+        self.atualizar_pendentes()
+        if erro:
+            messagebox.showerror("Importar faturas", f"Não consegui importar as faturas: {erro}", parent=self)
+            return
+        texto = f"{len(importadas)} fatura(s) importada(s)."
+        if ignoradas:
+            texto += "\n\nNão são faturas legíveis, ficaram de fora:\n" + "\n".join(ignoradas)
+        if importadas:
+            texto += "\n\nClique em Buscar e lançar contas de energia para provisioná-las no SIGA."
+        messagebox.showinfo("Importar faturas", texto, parent=self)
 
     def descartar_pendente(self, fatura):
         """Descarta de vez uma fatura pendente, após confirmação do usuário."""

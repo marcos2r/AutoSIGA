@@ -27,6 +27,20 @@ def origem_pelo_nome(caminho_pdf: str) -> str:
 
 _MESES_CURTOS = {"JAN": "01", "FEV": "02", "MAR": "03", "ABR": "04", "MAI": "05", "JUN": "06",
                  "JUL": "07", "AGO": "08", "SET": "09", "OUT": "10", "NOV": "11", "DEZ": "12"}
+# PDFs baixados do site da Energisa: a referência vem colada no vencimento, por extenso
+# ("Novembro / 202626/11/2026 R$ 504,28") ou abreviada antes dele ("OUT/2026 16/11/2026 R$ 299,18")
+_RE_REF_EXTENSO_SITE = re.compile(r'([A-Za-zÇç]{4,9})\s*/\s*(\d{4})\s*\d{2}/\d{2}/\d{4}\s+R\$')
+_RE_REF_CURTA_SITE = re.compile(r'\b([A-Za-zÇç]{3})/(\d{4})\s+\d{2}/\d{2}/\d{4}\s+R\$')
+
+
+def _referencia_do_site(texto: str) -> str:
+    """Referência "MM/AAAA" dos PDFs baixados do site da Energisa, ou vazio se não achar."""
+    for padrao in (_RE_REF_EXTENSO_SITE, _RE_REF_CURTA_SITE):
+        for achado in padrao.finditer(texto):
+            mes = _MESES_CURTOS.get(achado.group(1)[:3].upper().replace("Ç", "C"))
+            if mes:
+                return f"{mes}/{achado.group(2)}"
+    return ""
 
 
 class PdfExtractor:
@@ -109,6 +123,8 @@ class PdfExtractor:
                     if ref_curta and ref_curta.group(2) and ref_curta.group(2)[:3].upper() in _MESES_CURTOS:
                         mes, ano = ref_curta.group(2).split("/")
                         dados["referencia"] = f"{_MESES_CURTOS[mes.upper()]}/{ano}"
+                    else:
+                        dados["referencia"] = _referencia_do_site(texto)
 
             # 3. Extração da Data de Vencimento
             # Padrão: "VENCIMENTO\n26/07/2026" ou "26/07/2026" perto de vencimento

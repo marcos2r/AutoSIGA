@@ -103,3 +103,18 @@ def test_sem_callback_nem_le_o_seletor():
     pagina = _Pagina(["DR - CENTRAL"])
     SigaBot([], {})._enviar_localidades_do_seletor(pagina)
     assert pagina.leituras == 0
+
+
+def test_padroniza_nome_curto_pelo_cadastro_ou_pelo_lote():
+    from controllers.localidades_siga import padronizar_nomes_do_lote
+
+    lote = [{"tipo_adm": "ADM", "nome_adm": "DOURADOS - MS"}, {"tipo_adm": "ADM", "nome_adm": "DOURADOS"},
+            {"tipo_adm": "DR", "nome_adm": "DOURADOS"}, {"tipo_adm": "SEC", "nome_adm": "CENTRO"}]
+    cadastro = [{"codigo": "SEC", "nome": "CENTRO - NORTE"}, {"codigo": "SEC", "nome": "CENTRO - SUL"}]
+
+    trocas = padronizar_nomes_do_lote(lote, cadastro)
+
+    assert lote[1] == {"tipo_adm": "ADM", "nome_adm": "DOURADOS - MS", "localidade_selecionada": "ADM - DOURADOS - MS"}
+    assert lote[2]["nome_adm"] == "DOURADOS"  # outro tipo: a DR não vira ADM
+    assert lote[3]["nome_adm"] == "CENTRO"  # dois candidatos: não adivinha
+    assert trocas == ["ADM - DOURADOS → ADM - DOURADOS - MS"]

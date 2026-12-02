@@ -88,3 +88,33 @@ def sincronizar_localidades(textos: list[str], config_mgr) -> tuple[list[str], l
     if novas or renomeadas:
         config_mgr.salvar_localidades_energia(cadastro)
     return novas, renomeadas
+
+
+def padronizar_nomes_do_lote(lote: list[dict], cadastro: list[dict]) -> list[str]:
+    """Troca o nome curto da localidade ("DOURADOS") pelo nome completo ("DOURADOS - MS").
+
+    O SIGA aceita o nome curto (casa por "contém"), mas dois nomes da mesma localidade no lote fazem
+    o robô trocar de localidade à toa e repetir relatórios. O nome completo vem do cadastro
+    sincronizado com o SIGA ou de outro extrato do lote; só troca se houver um único candidato.
+
+    Args:
+        lote: Extratos com `tipo_adm`, `nome_adm` e `localidade_selecionada`; alterados no lugar.
+        cadastro: Localidades do `config.json`, [{"codigo": "ADM", "nome": "DOURADOS - MS"}].
+
+    Returns:
+        list[str]: Trocas feitas, como "ADM - DOURADOS → ADM - DOURADOS - MS".
+    """
+    conhecidos: dict[str, set[str]] = {}
+    for loc in cadastro:
+        conhecidos.setdefault(str(loc.get("codigo", "")).upper(), set()).add(str(loc.get("nome", "")).upper())
+    for dados in lote:
+        conhecidos.setdefault(str(dados.get("tipo_adm", "")).upper(), set()).add(str(dados.get("nome_adm", "")).upper())
+    trocas: list[str] = []
+    for dados in lote:
+        tipo, nome = str(dados.get("tipo_adm", "")).upper(), str(dados.get("nome_adm", "")).strip().upper()
+        candidatos = [n for n in conhecidos.get(tipo, set()) if nome and n.startswith(f"{nome} - ")]
+        if len(candidatos) == 1:
+            dados["nome_adm"] = candidatos[0]
+            dados["localidade_selecionada"] = f"{dados['tipo_adm']} - {candidatos[0]}"
+            trocas.append(f"{tipo} - {nome} → {tipo} - {candidatos[0]}")
+    return trocas

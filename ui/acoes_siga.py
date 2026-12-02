@@ -8,7 +8,7 @@ import time
 from tkinter import messagebox
 
 from bot.siga_bot import SigaBot
-from controllers.localidades_siga import sincronizar_localidades
+from controllers.localidades_siga import padronizar_nomes_do_lote, sincronizar_localidades
 from controllers.nome_extrato import conta_siga_da_fatura, nome_extrato, nome_fatura_cartao, renomear
 from controllers.prova_real import moeda
 from controllers.tarifas import RegraTarifa
@@ -122,6 +122,9 @@ class AcoesSigaMixin:
 
             # Extrato sem transação também entra, só para a prova real do saldo
             lote_valido.append(dados_exec)
+        trocas = padronizar_nomes_do_lote(lote_valido, self.config_manager.get_localidades_energia())
+        if trocas:
+            logging.info(f"Localidades com o nome completo do SIGA: {', '.join(trocas)}")
         self._renomear_arquivos_do_lote(lote_valido)
         return lote_valido
 

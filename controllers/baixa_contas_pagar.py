@@ -81,6 +81,7 @@ class ParcelaSiga:
     guid: str
     vencimento: str
     pago: float = 0.0
+    origem: str = ""
 
 
 @dataclass(frozen=True)
@@ -134,7 +135,8 @@ def parcelas_da_grade(linhas: list[dict[str, Any]] | None) -> list[ParcelaSiga]:
             continue
         parcelas.append(ParcelaSiga(str(linha.get("numero", "")).strip(), fornecedor, valor,
                                     str(linha.get("status", "")).strip(), guid,
-                                    str(linha.get("vencimento", "")).strip(), valor_br(linha.get("pago")) or 0.0))
+                                    str(linha.get("vencimento", "")).strip(), valor_br(linha.get("pago")) or 0.0,
+                                    str(linha.get("origem", "")).strip()))
     return parcelas
 
 
@@ -189,10 +191,42 @@ def _decidir_um(pg: PagamentoExtrato, parcelas: list[ParcelaSiga], usadas: set[s
                         key=lambda p: _distancia(pg, p))
     if not candidatas:
         return None
-    if len(candidatas) > 1 and _distancia(pg, candidatas[1]) - _distancia(pg, candidatas[0]) < FOLGA_DIAS:
-        lista = " e ".join(_descricao(p) for p in candidatas[:2])
+    d0 = _distancia(pg, candidatas[0])
+    empatadas = [p for p in candidatas if _distancia(pg, p) - d0 < FOLGA_DIAS]
+    if len(empatadas) > 1:
+        resolvido = _desempatar_pagas(pg, empatadas, usadas)
+        if resolvido:
+            return resolvido
+        lista = " e ".join(_descricao(p) for p in empatadas[:2])
         return DecisaoPagamento(pg, EMPATE, f"duas provisões de {moeda(pg.valor)} com vencimento próximo: {lista}")
     return _decisao_das(pg, (candidatas[0],), usadas)
+
+
+def _eh_adiantamento(p: ParcelaSiga) -> bool:
+    """Na grade da TES01501, a coluna Origem traz 'ADIANT...' (Adiantamento) ou 'PROVIS...'."""
+    return p.origem.strip().upper().startswith("ADIANT")
+
+
+def _desempatar_pagas(pg: PagamentoExtrato, empatadas: list[ParcelaSiga],
+                      usadas: set[str]) -> DecisaoPagamento | None:
+    """Resolve empate quando o pagamento já está baixado no SIGA (nunca retorna BAIXAR).
+
+    1. Par adiantamento (Pago) + provisão da NF: no SIGA, um adiantamento gera duas linhas
+       de mesmo valor (o adiantamento pago no banco e a provisão compensada com ele); ambas
+       entram em `usadas` para a provisão da NF não casar com outro pagamento.
+    2. Todas as candidatas empatadas já estão Pago: nada falta baixar, consome a mais próxima.
+    """
+    adiantamentos = [p for p in empatadas if _eh_adiantamento(p)]
+    outras = [p for p in empatadas if not _eh_adiantamento(p)]
+    if len(adiantamentos) == 1 and len(outras) == 1 and adiantamentos[0].status == PAGO:
+        adiant, provisao = adiantamentos[0], outras[0]
+        usadas.update((adiant.guid, provisao.guid))
+        escolhidas = (adiant, provisao) if provisao.status == PAGO else (adiant,)
+        return DecisaoPagamento(pg, JA_BAIXADA, f"{_descricao(adiant)} já está paga no SIGA (adiantamento)",
+                                escolhidas)
+    if all(p.status == PAGO for p in empatadas):
+        return _decisao_das(pg, (empatadas[0],), usadas)
+    return None
 
 
 def _decidir_soma(pg: PagamentoExtrato, parcelas: list[ParcelaSiga], usadas: set[str]) -> DecisaoPagamento:
@@ -207,6 +241,9 @@ def _decidir_soma(pg: PagamentoExtrato, parcelas: list[ParcelaSiga], usadas: set
     if len(somam) == 1:
         return _decisao_das(pg, tuple(somam[0]), usadas)
     if len(somam) > 1:
+        if all(p.status == PAGO for s in somam for p in s):
+            mais_proxima = min(somam, key=lambda s: _distancia(pg, s[0]))
+            return _decisao_das(pg, tuple(mais_proxima), usadas)
         return DecisaoPagamento(pg, EMPATE, f"mais de um vencimento soma {moeda(pg.valor)}")
     data = _data(pg.data)
     juros = [p for p in do_fornecedor if p.valor < pg.valor <= p.valor * (1 + JUROS_MAXIMO)

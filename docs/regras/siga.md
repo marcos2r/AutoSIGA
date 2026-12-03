@@ -104,7 +104,7 @@ Usada para as faturas de energia.
 
 ## TES01501 — Contas a Pagar (consulta)
 
-- Grade: Dt. Docto, Dt. Vcto, Parcela, Nº Doc., Fornecedor, Nº Pedido, Origem (Documento/Provisão), Vlr. Parcela, Vlr. Pago, Vlr. a Pagar, Status (ex.: Pago). Paginação de 10/25/50/100, busca livre, checkbox por linha (`f_lista`).
+- Grade: Dt. Docto, Dt. Vcto, Parcela, Nº Doc., Fornecedor, Nº Pedido, Origem (Documento/Provisão/Adiantamento), Vlr. Parcela, Vlr. Pago, Vlr. a Pagar, Status (ex.: Pago). Paginação de 10/25/50/100, busca livre, checkbox por linha (`f_lista`).
 - Botões: **Novo** (Provisão TES01502, Adiantamento TES01512), **Filtros** (modal `form#f_main`: Tipo Período, Período, Fornecedor, Conta Provisão, Centro Custo, Valor Fatura, Agrupamento, Status da Fatura; botão Consultar), Imprimir, Pagos Rateio, **Manutenções** (Aprovar/Desaprovar em Lote, Baixar em Lote Agrupado/Individual).
 - Opções por linha: Visualizar, Estornar (TES01507), Imprimir, Anexos.
 - O bot usa esta tela para checar duplicidade e para a auditoria final das faturas.

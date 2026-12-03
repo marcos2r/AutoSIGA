@@ -51,6 +51,7 @@ class DebitoEnergia:
     data: str
     valor: float
     codigo: str
+    descricao: str = ""  # como veio no extrato, para o relatório
 
 
 @dataclass(frozen=True)
@@ -182,7 +183,8 @@ def ler_debitos(transacoes: list[dict[str, Any]]) -> tuple[list[DebitoEnergia], 
         if not m:
             continue
         valor = float(tx.get("valor", 0.0))
-        item = DebitoEnergia(str(tx.get("data", "")), round(abs(valor), 2), m.group(1) or "")
+        item = DebitoEnergia(str(tx.get("data", "")), round(abs(valor), 2), m.group(1) or "",
+                             " ".join(str(tx.get("descricao", "")).split()))
         if not item.codigo and valor > 0:
             continue  # crédito sem código: não dá para saber qual débito ele estorna
         (debitos if valor < 0 else estornos).append(item)
@@ -196,20 +198,29 @@ def ler_debitos(transacoes: list[dict[str, Any]]) -> tuple[list[DebitoEnergia], 
     return debitos, anulados
 
 
+def _sem_fatura(debito: DebitoEnergia, motivo: str, provisoes: list[ProvisaoSiga]) -> Decisao:
+    """Débito sem fatura conhecida: se nenhuma provisão da Energisa no SIGA tem o valor dele,
+    a conta não está lançada (SEM_PROVISAO); senão pode ter sido lançada à mão (SEM_FATURA)."""
+    if any(abs(p.valor - debito.valor) <= TOLERANCIA for p in provisoes):
+        return Decisao(debito, SEM_FATURA, motivo)
+    return Decisao(debito, SEM_PROVISAO, f"nenhuma provisão da Energisa de {moeda(debito.valor)} no SIGA "
+                                         "(PDF da fatura também não importado)")
+
+
 def _decidir(debito: DebitoEnergia, indice: dict[str, list[FaturaEnergia]], provisoes: list[ProvisaoSiga],
              usadas: set[str]) -> Decisao:
     if debito.codigo:
         faturas = indice.get(debito.codigo, [])
         if not faturas:
-            return Decisao(debito, SEM_FATURA, f"código {debito.codigo} sem fatura conhecida "
-                                               "(PDF não importado ou fatura lançada à mão)")
+            return _sem_fatura(debito, f"código {debito.codigo} sem fatura conhecida "
+                                       "(PDF não importado ou fatura lançada à mão)", provisoes)
     else:
         # Sem o código da UC: a fatura paga pelo convênio 71 (sem "ID") ou o XLS que corta a
         # descrição. Casa só pelo valor, e só se uma única fatura vence perto do débito.
         faturas = [f for lista in indice.values() for f in lista if abs(f.valor - debito.valor) <= TOLERANCIA]
         if not faturas:
-            return Decisao(debito, SEM_FATURA, "o débito não traz o código da UC e nenhuma fatura conhecida "
-                                               f"é de {moeda(debito.valor)}")
+            return _sem_fatura(debito, "o débito não traz o código da UC e nenhuma fatura conhecida "
+                                       f"é de {moeda(debito.valor)}", provisoes)
 
     dia = _data(debito.data)
     na_janela = [f for f in faturas if dia and (v := _data(f.vencimento))
@@ -233,7 +244,8 @@ def _decidir(debito: DebitoEnergia, indice: dict[str, list[FaturaEnergia]], prov
     fatura = mesmo_valor[0]
     da_fatura = [p for p in provisoes if _mesmo_numero(p.numero, fatura.numero)]
     if not da_fatura:
-        return Decisao(debito, SEM_PROVISAO, f"{fatura.rotulo} não está lançada na Contas a Pagar", fatura=fatura)
+        return Decisao(debito, SEM_PROVISAO, f"{fatura.rotulo} não está lançada na Contas a Pagar do SIGA",
+                       fatura=fatura)
 
     abertas = [p for p in da_fatura if p.status in (LANCADO, APROVADO) and abs(p.valor - debito.valor) <= TOLERANCIA
                and p.guid not in usadas]
@@ -312,5 +324,18 @@ def linhas_do_painel(resultados: list[ResultadoBaixa] | None) -> list[tuple[str,
         linhas.append(("ok", f"⚡ {baixadas} fatura(s) de energia baixada(s)"))
     if ja_pagas:
         linhas.append(("neutro", f"✔ {ja_pagas} fatura(s) de energia já estavam pagas no SIGA"))
-    linhas += [resumo_baixa(r) for r in resultados if r.situacao not in (BAIXADA, JA_BAIXADA)]
+    fora = [r.decisao for r in resultados if r.situacao == SEM_PROVISAO]
+    linhas += [resumo_baixa(r) for r in resultados if r.situacao not in (BAIXADA, JA_BAIXADA, SEM_PROVISAO)]
+    if fora:
+        # Pago no banco e sem provisão: a tesouraria precisa lançar antes de baixar
+        linhas.append(("alerta", f"⚠ {len(fora)} conta(s) de energia paga(s) no extrato e não lançada(s) no SIGA "
+                                 f"({moeda(sum(d.debito.valor for d in fora))}):"))
+        linhas += [("alerta", f"   {d.debito.data} · {moeda(d.debito.valor)} · "
+                              f"{d.debito.descricao or 'débito de energia'} · {_rotulo_fora(d)}") for d in fora]
     return linhas
+
+
+def _rotulo_fora(d: Decisao) -> str:
+    if d.fatura:
+        return f"{d.fatura.rotulo} da UC {d.fatura.uc}"
+    return f"código de débito {d.debito.codigo}" if d.debito.codigo else "sem código da UC"

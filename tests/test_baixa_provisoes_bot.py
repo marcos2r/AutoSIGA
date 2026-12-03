@@ -17,6 +17,7 @@ from controllers.baixa_energia import (
     NAO_AUTORIZADA,
     PAGO,
     SEM_FATURA,
+    SEM_PROVISAO,
     DebitoEnergia,
     Decisao,
     ProvisaoSiga,
@@ -292,7 +293,7 @@ def test_etapa_com_previa_autorizada_baixa_e_lista_a_pendencia(monkeypatch):
     resultados, fechado = bot._etapa_baixas_energia(PaginaBaixa(), _extrato([DEBITO, SEM_PAR]), "10123")
 
     assert not fechado
-    assert [r.situacao for r in resultados] == [BAIXADA, SEM_FATURA]
+    assert [r.situacao for r in resultados] == [BAIXADA, SEM_PROVISAO]  # SEM_PAR: nada de mesmo valor no SIGA
     itens, contexto = reg.previas[0]
     assert contexto["tipo"] == "baixas" and len(itens) == 1
     assert itens[0]["valor"] == -224.25 and "aprovar e baixar fatura 018000001" in itens[0]["historico"]

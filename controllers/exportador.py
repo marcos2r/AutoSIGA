@@ -356,7 +356,7 @@ class Exportador:
         """Aba "Baixas de Energia": cada débito de energia dos extratos e o que foi feito com ele."""
         ws = wb.create_sheet(title="Baixas de Energia")
         cabecalho = ["Localidade", "Conta SIGA", "Data do Débito", "Valor", "Código de Débito", "UC", "Fatura",
-                     "Resultado"]
+                     "Resultado", "Descrição no Extrato"]
         for col, texto in enumerate(cabecalho, start=1):
             cell = ws.cell(row=1, column=col, value=texto)
             cell.fill, cell.font = cor_header, fonte_header
@@ -367,7 +367,7 @@ class Exportador:
                 d = b.decisao
                 fatura = d.provisao.numero if d.provisao else (d.fatura.numero if d.fatura else "")
                 valores = [r.localidade, r.conta_siga, d.debito.data, d.debito.valor, d.debito.codigo,
-                           d.fatura.uc if d.fatura else "", fatura, resumo_baixa(b)[1]]
+                           d.fatura.uc if d.fatura else "", fatura, resumo_baixa(b)[1], d.debito.descricao]
                 for col, valor in enumerate(valores, start=1):
                     ws.cell(row=linha, column=col, value=valor).font = fonte_normal
                 ws.cell(row=linha, column=4).number_format = 'R$ #,##0.00'

@@ -150,12 +150,17 @@ def test_linhas_do_painel_contam_baixadas_e_ja_pagas_e_listam_pendencias():
     assert linhas_do_painel(None) == []
 
 
-def test_debito_sem_codigo_vira_pendencia_sem_casar():
-    # O XLS do banco corta a descrição, e o leitor descarta o código incompleto
-    sem_codigo = {"data": "26/08/2026", "valor": -133.48,
-                  "descricao": "DEBITO CONVENIOS-ENERGI 70 00000000000100 ENERGISA MS ID"}
+def test_debito_sem_codigo_casa_pelo_valor_so_se_uma_fatura_bate():
+    # Convênio 71 (fatura paga sem débito automático) não traz o "ID" da UC no OFX
+    def sem_codigo(valor, data="26/08/2026"):
+        return {"data": data, "valor": -valor, "descricao": "DEBITO CONVENIOS-ENERGI 71 00000000000100 ENERGI 71"}
 
-    decisoes = decidir_baixas([sem_codigo], INDICE, [_prov("017000001", 133.48)])
+    unica = decidir_baixas([sem_codigo(120.00, "30/07/2026")], INDICE, [_prov("017000000", 120.00)])[0]
+    assert (unica.acao, unica.fatura.numero) == (BAIXAR, "017000000")
 
-    assert [d.acao for d in decisoes] == [SEM_FATURA]
-    assert "use o OFX" in decisoes[0].motivo
+    # Duas UCs com fatura de 133,48 vencendo perto: não adivinha
+    empate = decidir_baixas([sem_codigo(133.48)], INDICE, [_prov("017000001", 133.48), _prov("017000002", 133.48)])[0]
+    assert empate.acao == EMPATE and "não traz o código" in empate.motivo
+
+    nenhuma = decidir_baixas([sem_codigo(99.99)], INDICE, [])[0]
+    assert nenhuma.acao == SEM_FATURA and "R$ 99,99" in nenhuma.motivo

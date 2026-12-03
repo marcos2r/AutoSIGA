@@ -81,7 +81,8 @@ def test_numero_sem_zeros_a_esquerda_no_siga_tambem_casa():
 
 
 @pytest.mark.parametrize("debito, provisoes, acao", [
-    (_debito("26/08/2026", 133.48, "00000000001"), [], SEM_FATURA),                  # código desconhecido
+    (_debito("26/08/2026", 133.48, "00000000001"), [_prov("9", 133.48)], SEM_FATURA),  # lançada à mão?
+    (_debito("26/08/2026", 133.48, "00000000001"), [], SEM_PROVISAO),                # nada no SIGA
     (_debito("26/12/2026", 133.48), [], SEM_FATURA),                                 # nenhum vencimento perto
     (_debito("26/08/2026", 140.15), [_prov("017000001", 133.48)], VALOR_DIFERENTE),  # multa ou juros
     (_debito("26/08/2026", 133.48), [], SEM_PROVISAO),                               # fatura não lançada
@@ -150,12 +151,36 @@ def test_linhas_do_painel_contam_baixadas_e_ja_pagas_e_listam_pendencias():
     assert linhas_do_painel(None) == []
 
 
-def test_debito_sem_codigo_vira_pendencia_sem_casar():
-    # O XLS do banco corta a descrição, e o leitor descarta o código incompleto
-    sem_codigo = {"data": "26/08/2026", "valor": -133.48,
-                  "descricao": "DEBITO CONVENIOS-ENERGI 70 00000000000100 ENERGISA MS ID"}
+def test_debito_sem_codigo_casa_pelo_valor_so_se_uma_fatura_bate():
+    # Convênio 71 (fatura paga sem débito automático) não traz o "ID" da UC no OFX
+    def sem_codigo(valor, data="26/08/2026"):
+        return {"data": data, "valor": -valor, "descricao": "DEBITO CONVENIOS-ENERGI 71 00000000000100 ENERGI 71"}
 
-    decisoes = decidir_baixas([sem_codigo], INDICE, [_prov("017000001", 133.48)])
+    unica = decidir_baixas([sem_codigo(120.00, "30/07/2026")], INDICE, [_prov("017000000", 120.00)])[0]
+    assert (unica.acao, unica.fatura.numero) == (BAIXAR, "017000000")
 
-    assert [d.acao for d in decisoes] == [SEM_FATURA]
-    assert "use o OFX" in decisoes[0].motivo
+    # Duas UCs com fatura de 133,48 vencendo perto: não adivinha
+    empate = decidir_baixas([sem_codigo(133.48)], INDICE, [_prov("017000001", 133.48), _prov("017000002", 133.48)])[0]
+    assert empate.acao == EMPATE and "não traz o código" in empate.motivo
+
+    nenhuma = decidir_baixas([sem_codigo(99.99)], INDICE, [_prov("9", 99.99)])[0]
+    assert nenhuma.acao == SEM_FATURA and "R$ 99,99" in nenhuma.motivo
+
+
+def test_painel_relaciona_as_contas_pagas_no_extrato_e_fora_do_siga():
+    from controllers.baixa_energia import ResultadoBaixa, linhas_do_painel, resultados_sem_execucao
+
+    sem_pdf = {"data": "05/08/2026", "valor": -77.10,
+               "descricao": "DEBITO CONVENIOS-ENERGI 71   00000000000100 ENERGI 71"}
+    decisoes = decidir_baixas([_debito("26/08/2026", 133.48), sem_pdf], INDICE, [])
+    assert [d.acao for d in decisoes] == [SEM_PROVISAO, SEM_PROVISAO]
+
+    linhas = linhas_do_painel(resultados_sem_execucao(decisoes))
+
+    assert linhas[0] == ("alerta", "⚠ 2 conta(s) de energia paga(s) no extrato e não lançada(s) no SIGA "
+                                   "(R$ 210,58):")
+    assert linhas[1][1].startswith("   26/08/2026 · R$ 133,48 · DEBITO CONVENIOS-ENERGI 70 ID 00012345678")
+    assert linhas[1][1].endswith("fatura 017000001 da UC 1.234.567.051-00")
+    assert linhas[2] == ("alerta", "   05/08/2026 · R$ 77,10 · DEBITO CONVENIOS-ENERGI 71 00000000000100 ENERGI 71"
+                                   " · sem código da UC")
+    assert isinstance(resultados_sem_execucao(decisoes)[0], ResultadoBaixa)

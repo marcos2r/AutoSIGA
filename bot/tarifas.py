@@ -113,7 +113,7 @@ class TarifasMixin:
                 self.update_status(f"Lançando tarifa {i + 1}/{len(plano)}: R$ {lc.valor:.2f} ({lc.data})", "#F89406")
                 if i == 0:
                     page.locator('#f_executar_programa').fill("TES01702")
-                    page.locator('#btn_executar_programa').click()
+                    self.clicar_executar_programa(page)
                     page.wait_for_load_state("domcontentloaded")
                     time.sleep(2)
                 else:

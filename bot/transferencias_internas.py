@@ -84,7 +84,7 @@ class TransferenciasInternasMixin:
                                    f"{t.conta_origem} → {t.conta_destino}, R$ {t.valor:.2f} ({t.data})", "#F89406")
                 if i == 0:
                     page.locator('#f_executar_programa').fill("TES01704")
-                    page.locator('#btn_executar_programa').click()
+                    self.clicar_executar_programa(page)
                     page.wait_for_load_state("domcontentloaded")
                     time.sleep(2)
                 else:

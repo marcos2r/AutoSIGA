@@ -17,6 +17,7 @@ from controllers.baixa_energia import (
     NAO_AUTORIZADA,
     PAGO,
     SEM_FATURA,
+    SEM_PROVISAO,
     DebitoEnergia,
     Decisao,
     ProvisaoSiga,
@@ -292,7 +293,7 @@ def test_etapa_com_previa_autorizada_baixa_e_lista_a_pendencia(monkeypatch):
     resultados, fechado = bot._etapa_baixas_energia(PaginaBaixa(), _extrato([DEBITO, SEM_PAR]), "10123")
 
     assert not fechado
-    assert [r.situacao for r in resultados] == [BAIXADA, SEM_FATURA]
+    assert [r.situacao for r in resultados] == [BAIXADA, SEM_PROVISAO]  # SEM_PAR: nada de mesmo valor no SIGA
     itens, contexto = reg.previas[0]
     assert contexto["tipo"] == "baixas" and len(itens) == 1
     assert itens[0]["valor"] == -224.25 and "aprovar e baixar fatura 018000001" in itens[0]["historico"]
@@ -333,14 +334,15 @@ def test_etapa_com_falha_ao_ler_a_contas_a_pagar_segue_sem_baixar(monkeypatch):
     assert reg.previas == [] and pagina.visitas == [] and reg.gravacoes == 0
 
 
-def test_etapa_so_com_debito_sem_codigo_lista_a_pendencia_sem_abrir_a_contas_a_pagar(monkeypatch):
+def test_etapa_casa_pelo_valor_o_debito_sem_codigo(monkeypatch):
     bot, reg = _bot_lote(monkeypatch, autorizar=True)
-    sem_codigo = {"data": "26/08/2026", "valor": -224.25, "descricao": "DEBITO CONVENIOS-ENERGI 70 123 ENERGISA MS ID"}
+    # Convênio 71: fatura paga sem débito automático, sem o "ID" da UC na descrição
+    sem_codigo = {"data": "26/08/2026", "valor": -224.25, "descricao": "DEBITO CONVENIOS-ENERGI 71 123 ENERGI 71"}
 
     resultados, fechado = bot._etapa_baixas_energia(PaginaBaixa(), _extrato([sem_codigo]), "10123")
 
-    assert not fechado and [r.situacao for r in resultados] == [SEM_FATURA]
-    assert reg.lidas == [] and reg.previas == []
+    assert not fechado and [r.situacao for r in resultados] == [BAIXADA]
+    assert reg.lidas and len(reg.previas) == 1
 
 
 def test_baixa_recusada_fecha_o_aviso_antes_de_reler_o_status(monkeypatch):

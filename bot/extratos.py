@@ -68,7 +68,7 @@ class ExtratosMixin:
                 # Nos demais, o SIGA zera o formulário sozinho por causa do 'Salvar e Novo'.
                 if i == 0:
                     page.locator('#f_executar_programa').fill("TES01704")
-                    page.locator('#btn_executar_programa').click()
+                    self.clicar_executar_programa(page)
                     page.wait_for_load_state("domcontentloaded")
                     time.sleep(2)
                 else:
@@ -238,7 +238,7 @@ class ExtratosMixin:
                 # Nos demais, o SIGA zera o formulário sozinho por causa do 'Salvar e Novo'.
                 if i == 0:
                     page.locator('#f_executar_programa').fill("TES01703")
-                    page.locator('#btn_executar_programa').click()
+                    self.clicar_executar_programa(page)
                     page.wait_for_load_state("domcontentloaded")
                     time.sleep(2)
                 else:

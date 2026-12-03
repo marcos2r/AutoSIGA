@@ -68,9 +68,13 @@ _JS_PREENCHER_PERIODO = '''([inicio, fim]) => {
 }'''
 
 # Abertura da rotina e do filtro: espera a condição real e, se ela não vier, a pausa antiga
-_JS_MARCAR_PAGINA = "() => { window.__autosiga_pagina_anterior = true; }"
-_JS_TES01701_ABERTA = ("() => !window.__autosiga_pagina_anterior && document.readyState !== 'loading'"
-                       " && /TES01701/i.test(location.pathname) && !!document.querySelector('#btn-filtro')")
+# O SIGA troca de rotina sem recarregar a janela (muda a URL e o conteúdo): uma marca em
+# `window` sobrevivia e a espera nunca terminava. A marca fica no #btn-filtro antigo, que
+# some quando a TES01701 nova chega (também de uma conta para a outra).
+_JS_MARCAR_PAGINA = ("() => document.querySelectorAll('#btn-filtro')"
+                     ".forEach(e => e.setAttribute('data-autosiga-antigo', '1'))")
+_JS_TES01701_ABERTA = ("() => document.readyState !== 'loading' && /TES01701/i.test(location.pathname)"
+                       " && !!document.querySelector('#btn-filtro:not([data-autosiga-antigo])')")
 _JS_FILTRO_ABERTO = ("() => !!document.querySelector('#modal-filtro.in')"
                      " && document.querySelectorAll('#f_conta option').length > 1")
 
@@ -397,7 +401,7 @@ class FluxoExtratosMixin:
         time.sleep(0.5)
 
         page.evaluate("document.querySelectorAll('.notificacao').forEach(e => e.remove());")
-        # Marca a página atual: a espera só termina quando a TES01701 nova carregar, não na antiga
+        # Marca a tela atual: a espera só termina quando a TES01701 nova carregar, não na antiga
         page.evaluate(_JS_MARCAR_PAGINA)
         page.locator('#btn_executar_programa').click(force=True)
         page.wait_for_load_state("domcontentloaded")

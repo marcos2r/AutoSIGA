@@ -48,6 +48,7 @@ JUROS_MAXIMO = 0.05
 _RE_PAGAMENTO = re.compile(r"^(LIQUIDACAO BOLETO|PAGAMENTO PIX)\S*.*?\b(\d{14}|\d{11})\s+(.+)$", re.IGNORECASE)
 # Quem recebe o boleto no lugar do fornecedor: o nome do banco não serve para achar a provisão
 _RE_INTERMEDIARIO = re.compile(r"SUPPLIER|FUNDO DE INVESTIMENTO|\bFIDC\b|DIREITOS CR", re.IGNORECASE)
+_RE_SIGLA_SEPARADA = re.compile(r"\b[A-Z](?:[\s.]+[A-Z]\b)+")
 # Palavras que não identificam o fornecedor (natureza jurídica, ramo, ligação)
 _PALAVRAS_VAZIAS = set(
     "LTDA EPP EIRELI CIA DOS DAS COMERCIO COML COMERCIAL IND INDUSTRIA MATERIAIS EQUIPAMENTOS "
@@ -299,7 +300,14 @@ def _descricao(p: ParcelaSiga) -> str:
 
 def _palavras(nome: str) -> list[str]:
     sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().upper()
-    return [p for p in re.findall(r"[A-Z]{3,}", sem_acento) if p not in _PALAVRAS_VAZIAS]
+    # Sigla com as letras separadas ("E C O LIMPA", "E.C.O."): o banco grava assim e o SIGA "ECO"
+    sem_acento = _RE_SIGLA_SEPARADA.sub(lambda m: re.sub(r"[\s.]", "", m.group()), sem_acento)
+    return [p for p in re.findall(r"[A-Z]{3,}", sem_acento) if not _vazia(p)]
+
+
+def _vazia(palavra: str) -> bool:
+    """Palavra que não identifica o fornecedor, também cortada: o banco trunca o nome ("MATERIAI")."""
+    return palavra in _PALAVRAS_VAZIAS or (len(palavra) >= 4 and any(v.startswith(palavra) for v in _PALAVRAS_VAZIAS))
 
 
 def _parecidas(a: str, b: str) -> bool:

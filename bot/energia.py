@@ -123,7 +123,7 @@ class EnergiaMixin:
 
                     # Navega para a rotina de lançamento de contas a pagar / provisão (TES01502)
                     page.locator('#f_executar_programa').fill("TES01502")
-                    page.locator('#btn_executar_programa').click()
+                    self.clicar_executar_programa(page)
                     page.wait_for_load_state("domcontentloaded")
                     time.sleep(2.5)
                     self.esperar_loading(page)

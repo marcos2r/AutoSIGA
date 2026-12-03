@@ -126,6 +126,16 @@ class HelpersMixin:
         return mensagens;
     }'''
 
+    def clicar_executar_programa(self, page):
+        """Clica no botão que abre a rotina digitada em `#f_executar_programa`.
+
+        As notificações do SIGA (ex: "Calendário de Obrigações Fiscais") abrem no canto
+        superior direito, por cima do botão, e roubavam o clique; o clique forçado sozinho
+        também cairia nelas. Remove-as antes.
+        """
+        page.evaluate("document.querySelectorAll('.notificacao').forEach(e => e.remove());")
+        page.locator('#btn_executar_programa').click(force=True)
+
     def fechar_modais_erro_siga(self, page):
         """Fecha modais de erro inesperado do SIGA para não travar a rotina seguinte."""
         try:

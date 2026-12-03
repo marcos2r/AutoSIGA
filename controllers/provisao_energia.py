@@ -77,6 +77,23 @@ def _descricao(fatura: dict[str, Any]) -> str:
     return f"fatura {numero} · UC {fatura.get('uc', '')}{origem}"
 
 
+def _uma_por_numero(faturas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Deixa uma fatura por número: a mesma chega no e-mail normal e no "Alerta de Vencimento".
+
+    Os dois PDFs ficam guardados com nomes diferentes (o do alerta com sufixo), mas são a
+    mesma conta; provisionar os dois lançaria a fatura duas vezes. Fica a do e-mail normal.
+    """
+    escolhida: dict[str, dict[str, Any]] = {}
+    sem_numero = []
+    for fat in faturas:
+        numero = _digitos(fat.get("numero_fatura")).lstrip("0")
+        if not numero:
+            sem_numero.append(fat)
+        elif numero not in escolhida or (escolhida[numero].get("origem") and not fat.get("origem")):
+            escolhida[numero] = fat
+    return list(escolhida.values()) + sem_numero
+
+
 def decidir_provisoes(validas: list[dict[str, Any]], sem_localidade: list[dict[str, Any]],
                       sem_emissao: list[dict[str, Any]], provisoes: list[ProvisaoSiga]) -> list[DecisaoProvisao]:
     """Decide, fatura a fatura, o que provisionar.
@@ -91,7 +108,7 @@ def decidir_provisoes(validas: list[dict[str, Any]], sem_localidade: list[dict[s
         list[DecisaoProvisao]: Uma decisão por fatura, na ordem recebida.
     """
     decisoes = []
-    for fat in validas:
+    for fat in _uma_por_numero(validas):
         if not fat.get("numero_fatura"):
             decisoes.append(DecisaoProvisao(fat, SEM_NUMERO, "o PDF não traz o número da fatura: lance pela aba Energia"))
             continue

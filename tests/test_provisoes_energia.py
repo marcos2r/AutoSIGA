@@ -61,6 +61,17 @@ def test_decisoes_com_cada_pendencia_e_aviso_de_duplicada():
     assert "lançada 2 vezes" in decisoes[1].motivo
 
 
+def test_fatura_do_alerta_de_vencimento_nao_entra_em_dobro():
+    alerta = {**_fatura("017000101"), "origem": "alerta de vencimento"}
+    normal = _fatura("017000101")
+    outra = _fatura("017000102")
+
+    decisoes = decidir_provisoes([alerta, normal, outra], [], [], [])
+
+    assert [d.fatura for d in decisoes] == [normal, outra]
+    assert [d.acao for d in decisoes] == [LANCAR, LANCAR]
+
+
 def test_painel_resume_e_lista_o_que_ficou_pendente():
     decisoes = decidir_provisoes([_fatura("F1"), _fatura("F2"), _fatura("F3")], [], [],
                                  [_prov("F3")])

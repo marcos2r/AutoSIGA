@@ -29,8 +29,9 @@ def _pix(data, valor, nome="FERRAGENS AURORA LTDA", doc="11222333000144"):
     return {"data": data, "valor": -valor, "descricao": f"PAGAMENTO PIX-PIX_DEB   {doc} {nome}"}
 
 
-def _linha(venc, valor, status="Lançado", fornecedor="FERRAGENS AURORA LTDA - ME", numero="100", pago="-"):
-    return {"vencimento": venc, "numero": numero, "fornecedor": fornecedor, "valor": valor,
+def _linha(venc, valor, status="Lançado", fornecedor="FERRAGENS AURORA LTDA - ME", numero="100", pago="-",
+           origem=""):
+    return {"vencimento": venc, "numero": numero, "fornecedor": fornecedor, "origem": origem, "valor": valor,
             "status": status, "guid": next(_GUIDS), "pago": pago}
 
 
@@ -199,3 +200,78 @@ def test_subconjunto_ambiguo_no_mesmo_vencimento_nao_baixa():
     linhas = [_linha("19/11/2026", v, "Aprovado", numero=str(i)) for i, v in enumerate(("100,00", "200,00", "200,00", "50,00"))]
     [d] = _decidir([_boleto("16/11/2026", 300.00)], linhas)
     assert d.acao == SEM_PROVISAO
+
+
+def test_adiantamento_pago_e_provisao_paga_no_mesmo_valor_nao_gera_aviso():
+    linhas = [
+        _linha("09/11/2026", "280,63", "Pago", fornecedor="ARQUIVEI SERVICOS ON LINE", numero="873855",
+               pago="280,63", origem="ADIANT..."),
+        _linha("10/11/2026", "280,63", "Pago", fornecedor="ARQUIVEI SERVICOS ON LINE", numero="125214",
+               pago="280,63", origem="PROVIS..."),
+    ]
+    [d] = _decidir([_boleto("09/11/2026", 280.63, "ARQUIVEI SERVICOS ON LINE LTDA")], linhas)
+    assert d.acao == JA_BAIXADA
+    assert [p.numero for p in d.parcelas] == ["873855", "125214"]
+    assert linhas_do_painel([ResultadoPagamento(d, d.acao)]) == [
+        ("neutro", "✔ 1 boleto(s)/PIX já estavam baixados no SIGA"),
+    ]
+
+
+def test_adiantamento_pago_com_provisao_aberta_nao_baixa_nem_casa_segundo_pagamento():
+    linhas = [
+        _linha("09/11/2026", "280,63", "Pago", fornecedor="ARQUIVEI SERVICOS ON LINE", numero="873855",
+               pago="280,63", origem="ADIANT..."),
+        _linha("10/11/2026", "280,63", "Lançado", fornecedor="ARQUIVEI SERVICOS ON LINE", numero="125214",
+               origem="PROVIS..."),
+    ]
+    d1, d2 = _decidir([
+        _boleto("09/11/2026", 280.63, "ARQUIVEI SERVICOS ON LINE LTDA"),
+        _boleto("10/11/2026", 280.63, "ARQUIVEI SERVICOS ON LINE LTDA"),
+    ], linhas)
+    assert d1.acao == JA_BAIXADA and [p.numero for p in d1.parcelas] == ["873855"]
+    assert d2.acao == SEM_PROVISAO
+
+
+@pytest.mark.parametrize("status_provisao", ["Lançado", "Pago"])
+def test_adiantamento_aberto_com_provisao_proxima_mantem_empate(status_provisao):
+    linhas = [
+        _linha("09/11/2026", "280,63", "Lançado", fornecedor="ARQUIVEI SERVICOS ON LINE", numero="873855",
+               origem="ADIANT..."),
+        _linha("10/11/2026", "280,63", status_provisao, fornecedor="ARQUIVEI SERVICOS ON LINE", numero="125214",
+               pago="280,63" if status_provisao == "Pago" else "-", origem="PROVIS..."),
+    ]
+    [d] = _decidir([_boleto("09/11/2026", 280.63, "ARQUIVEI SERVICOS ON LINE LTDA")], linhas)
+    assert d.acao == EMPATE
+
+
+def test_duas_provisoes_pagas_empatadas_dao_ja_baixada_e_consomem_uma_por_pagamento():
+    linhas = [
+        _linha("06/10/2026", "280,63", "Pago", numero="1", pago="280,63", origem="PROVIS..."),
+        _linha("08/10/2026", "280,63", "Pago", numero="2", pago="280,63", origem="PROVIS..."),
+    ]
+    [unico] = _decidir([_boleto("05/10/2026", 280.63)], linhas)
+    assert unico.acao == JA_BAIXADA and [p.numero for p in unico.parcelas] == ["1"]
+
+    d1, d2 = _decidir([_boleto("05/10/2026", 280.63), _boleto("07/10/2026", 280.63)], linhas)
+    assert (d1.acao, d2.acao) == (JA_BAIXADA, JA_BAIXADA)
+    assert {d1.parcelas[0].numero, d2.parcelas[0].numero} == {"1", "2"}
+
+
+def test_varios_vencimentos_somando_o_pagamento_todos_pagos_da_ja_baixada():
+    linhas = [
+        _linha("05/10/2026", "100,00", "Pago", numero="1", pago="100,00"),
+        _linha("05/10/2026", "200,00", "Pago", numero="2", pago="200,00"),
+        _linha("12/10/2026", "150,00", "Pago", numero="3", pago="150,00"),
+        _linha("12/10/2026", "150,00", "Pago", numero="4", pago="150,00"),
+    ]
+    [d] = _decidir([_boleto("06/10/2026", 300.00)], linhas)
+    assert d.acao == JA_BAIXADA and [p.numero for p in d.parcelas] == ["1", "2"]
+
+
+def test_grade_e_scripts_do_bot_leem_a_coluna_origem():
+    import bot.baixa_provisoes as bp
+
+    assert "tds[7].innerText.trim()" in bp._JS_LER_PROVISOES
+    assert "t[7].innerText.trim()" in bp._JS_MOSTRAR_TODAS
+    [parcela] = parcelas_da_grade([_linha("09/11/2026", "280,63", "Pago", numero="873855", origem="ADIANT...")])
+    assert parcela.origem == "ADIANT..."

@@ -59,7 +59,7 @@ _JS_LER_PROVISOES = '''() => {
         let guid = ref ? ref.getAttribute('data-codigo') : '';
         if (!guid && link) guid = (link.getAttribute('href').split('codigo=')[1] || '').split('&')[0];
         return {vencimento: tds[2].innerText.trim(), numero: tds[4].innerText.trim(),
-                fornecedor: tds[5].innerText.trim(), valor: tds[8].innerText.trim(),
+                fornecedor: tds[5].innerText.trim(), origem: tds[7].innerText.trim(), valor: tds[8].innerText.trim(),
                 pago: tds[9].innerText.trim(), status: tds[11].innerText.trim(), guid: guid};
     }).filter(Boolean);
 }'''
@@ -75,7 +75,7 @@ _JS_MOSTRAR_TODAS = '''async () => {
         const t = tr.querySelectorAll('td'), a = tr.querySelector('a[data-codigo], a[href*="codigo="]');
         if (t.length < 12) return null;
         const g = a ? (a.getAttribute('data-codigo') || (a.getAttribute('href').split('codigo=')[1] || '').split('&')[0]) : '';
-        return {vencimento: t[2].innerText.trim(), numero: t[4].innerText.trim(), fornecedor: t[5].innerText.trim(),
+        return {vencimento: t[2].innerText.trim(), numero: t[4].innerText.trim(), fornecedor: t[5].innerText.trim(), origem: t[7].innerText.trim(),
                 valor: t[8].innerText.trim(), pago: t[9].innerText.trim(), status: t[11].innerText.trim(), guid: g};
     }).filter(Boolean);
     const todas = ler(), paginas = Math.ceil(total / Math.max(ajustes._iDisplayLength || 100, 1));

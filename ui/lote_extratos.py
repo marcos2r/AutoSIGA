@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox
 from controllers.catalogo_contas import mesmo_extrato, so_digitos
 from controllers.exportador import Exportador
 from models.ofx_reader import OfxReader
+from models.pdf_extrato_reader import PdfExtratoReader
 from models.xls_reader import XlsReader
 from ui import tema
 from ui.card_conta_extrato import CardContaExtrato
@@ -18,13 +19,14 @@ class LoteExtratosMixin:
     """Montagem e validação do lote de extratos na janela principal."""
 
     def selecionar_arquivo(self, event=None):
-        """Diálogo do sistema operacional para capturar múltiplos extratos (OFX ou XLS)."""
+        """Diálogo do sistema operacional para capturar múltiplos extratos (OFX, XLS ou PDF)."""
         caminhos_arquivos = filedialog.askopenfilenames(
-            title="Selecione os arquivos de extrato (OFX ou XLS)",
+            title="Selecione os arquivos de extrato (OFX, XLS ou PDF)",
             filetypes=[
-                ("Extratos Bancários", "*.ofx;*.xls;*.xlsx"),
+                ("Extratos Bancários", "*.ofx;*.xls;*.xlsx;*.pdf"),
                 ("Arquivos OFX (*.ofx)", "*.ofx"),
                 ("Arquivos Excel (*.xls, *.xlsx)", "*.xls;*.xlsx"),
+                ("Arquivos PDF (*.pdf)", "*.pdf"),
                 ("Todos os Arquivos", "*.*")
             ]
         )
@@ -45,13 +47,16 @@ class LoteExtratosMixin:
 
         arquivos_descartados = []
 
-        # OFX primeiro: se o XLS da mesma conta e período também vier, fica o OFX, que traz a
-        # descrição inteira (o XLS corta o código de débito automático da energia)
-        for caminho in sorted(caminhos, key=lambda c: os.path.splitext(c)[1].lower() in (".xls", ".xlsx")):
+        # OFX primeiro, depois Excel e por fim PDF: na duplicidade dentro do lote, fica sempre
+        # o formato mais completo (o OFX traz a descrição inteira e códigos de energia completos)
+        ordem_ext = {".ofx": 0, ".xls": 1, ".xlsx": 1, ".pdf": 2}
+        for caminho in sorted(caminhos, key=lambda c: ordem_ext.get(os.path.splitext(c)[1].lower(), 3)):
             try:
                 extensao = os.path.splitext(caminho)[1].lower()
                 if extensao in ['.xls', '.xlsx']:
                     dados = XlsReader.parse_file(caminho)
+                elif extensao == '.pdf':
+                    dados = PdfExtratoReader.parse_file(caminho)
                 else:
                     dados = OfxReader.parse_file(caminho)
 
@@ -257,13 +262,15 @@ class LoteExtratosMixin:
 
 
 def _prioridade_extrato(dados):
-    """Prioridade na deduplicação do lote: 0 = OFX, 1 = planilha completa, 2 = relatório parcial (PIX)."""
+    """Prioridade na deduplicação do lote: 0 = OFX, 1 = planilha completa, 2 = PDF completo, 3 = parcial."""
     caminho = str(dados.get("caminho_arquivo", "")).lower()
     if caminho.endswith(".ofx"):
         return 0
-    if bool(dados.get("movimentos_completos", True)):
-        return 1
-    return 2
+    if not bool(dados.get("movimentos_completos", True)):
+        return 3
+    if caminho.endswith(".pdf"):
+        return 2
+    return 1
 
 
 def _herdar_conta_id(vencedor, descartado):

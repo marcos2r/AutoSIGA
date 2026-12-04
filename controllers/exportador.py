@@ -15,7 +15,7 @@ from controllers.baixa_energia import resumo_baixa
 from controllers.classificador_extrato import OFERTA, classificar
 from controllers.conciliacao_bancaria import escrever_aba as escrever_conciliacao
 from controllers.conciliacao_bancaria import montar as montar_conciliacao
-from controllers.diferenca_extrato import itens_da_diferenca, itens_para_excluir, tipo_legivel
+from controllers.diferenca_extrato import contar_baixas_efetuadas, itens_da_diferenca, itens_para_excluir, tipo_legivel
 from controllers.duracao import formatar_duracao
 from controllers.prova_real import DIVERGE, resumo_resultado
 from controllers.provisoes_vencidas import escrever_aba as escrever_provisoes_vencidas
@@ -181,6 +181,7 @@ class Exportador:
             ("Transações no Extrato (OFX)", telemetria.get("ofx_itens", 0)),
             ("Transações Localizadas no SIGA", telemetria.get("siga_itens", 0)),
             ("Lançamentos Injetados", telemetria.get("injecoes", 0)),
+            ("Baixas de Pagamento Efetuadas", contar_baixas_efetuadas(telemetria.get("extratos"))),
             ("Pendências Finais não Conciliadas", telemetria.get("pendentes", 0)),
             ("Volume Financeiro Conciliado (R$)", telemetria.get("volume_financeiro", 0.0)),
         ]

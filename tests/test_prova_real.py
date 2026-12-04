@@ -159,3 +159,58 @@ def test_resgate_agrupado_no_banco_casa_com_os_detalhados_do_siga():
 def test_lancamento_agrupado_no_siga_casa_com_o_banco_detalhado():
     banco = [("12/11/2026", -100.0, "RESGATE"), ("12/11/2026", -200.0, "RESGATE")]
     assert parear(banco, [_linha("12/11/2026", saida="300,00")]) == ([], [])
+
+
+def test_pagamento_fracionado_em_dias_proximos_casa_pelo_favorecido():
+    """Caso real: 1 lançamento no SIGA de 1.500 pago em 2 PIX (1.300 dia 10 + 200 dia 11)."""
+    banco = [
+        ("10/11/2026", -1300.0, "PAGAMENTO PIX-CX641446 32859073809 CLAUDIANE SECCO CAETANO"),
+        ("11/11/2026", -200.0, "PAGAMENTO PIX-CX723690 32859073809 CLAUDIANE SECCO CAETANO"),
+    ]
+    siga = [
+        _linha("10/11/2026", saida="1.500,00", historico="NF 1 - CLAUDIANE SECCO CAETANO ALUGUEL ESPLANADA"),
+        _linha("17/11/2026", saida="1.176,01", historico="NF 019160682 - ENERGISA MATO GROSSO DO SUL"),
+    ]
+    sobras, faltas = parear(banco, siga)
+    assert [s.valor for s in sobras] == [-1176.01]
+    assert faltas == []
+
+
+def test_soma_em_dias_proximos_funciona_tambem_no_sentido_inverso():
+    banco = [("10/11/2026", -1500.0, "PAGAMENTO PIX 12345678000100 FORNECEDOR ALPHA")]
+    siga = [
+        _linha("10/11/2026", saida="1.000,00", historico="NF 10 - FORNECEDOR ALPHA"),
+        _linha("12/11/2026", saida="500,00", historico="NF 11 - FORNECEDOR ALPHA"),
+    ]
+    assert parear(banco, siga) == ([], [])
+
+
+def test_soma_em_dias_proximos_nao_casa_favorecidos_diferentes():
+    banco = [
+        ("10/11/2026", -1300.0, "PAGAMENTO PIX 111 JOAO SILVA"),
+        ("11/11/2026", -200.0, "PAGAMENTO PIX 222 JOAO SANTOS"),
+    ]
+    siga = [_linha("10/11/2026", saida="1.500,00", historico="NF 1 - JOAO PEREIRA")]
+    sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 2
+
+
+def test_soma_em_dias_proximos_respeita_limite_de_dias():
+    banco = [
+        ("10/11/2026", -1300.0, "PAGAMENTO PIX 32859073809 CLAUDIANE SECCO CAETANO"),
+        ("14/11/2026", -200.0, "PAGAMENTO PIX 32859073809 CLAUDIANE SECCO CAETANO"),
+    ]
+    siga = [_linha("10/11/2026", saida="1.500,00", historico="NF 1 - CLAUDIANE SECCO CAETANO")]
+    sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 2
+
+
+def test_soma_em_dias_proximos_nao_casa_quando_ha_ambiguidade():
+    banco = [
+        ("10/11/2026", -500.0, "PAGAMENTO PIX 32859073809 CLAUDIANE SECCO CAETANO"),
+        ("11/11/2026", -500.0, "PAGAMENTO PIX 32859073809 CLAUDIANE SECCO CAETANO"),
+        ("12/11/2026", -500.0, "PAGAMENTO PIX 32859073809 CLAUDIANE SECCO CAETANO"),
+    ]
+    siga = [_linha("10/11/2026", saida="1.000,00", historico="NF 1 - CLAUDIANE SECCO CAETANO")]
+    sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 3

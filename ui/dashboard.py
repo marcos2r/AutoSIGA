@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from controllers.diferenca_extrato import cabecalho_extrato, linhas_do_extrato
+from controllers.diferenca_extrato import cabecalho_extrato, contar_baixas_efetuadas, linhas_do_extrato
 from controllers.duracao import formatar_duracao
 from controllers.exportador import Exportador
 from controllers.prova_real import resumo_resultado
@@ -169,6 +169,7 @@ class DashboardMixin:
         total_contas = telemetria.get("total_contas", 1)
         volume_fin = telemetria.get("volume_financeiro", 0.0)
         pendentes = telemetria.get("pendentes", 0)
+        baixas_efetuadas = contar_baixas_efetuadas(telemetria.get("extratos"))
 
         # Métrica de ROI Humano:
         if tipo_lote == "energia":
@@ -176,8 +177,8 @@ class DashboardMixin:
             tempo_humano_segundos = injecoes * 120
         else:
             # 30 segundos para checagem manual por item do extrato (conciliação visual)
-            # + 60 segundos para digitação manual, cliques no select2 e gravação de cada novo lançamento
-            tempo_humano_segundos = (ofx_itens * 30) + (injecoes * 60)
+            # + 60 segundos para digitação manual, cliques no select2 e gravação de cada lançamento ou baixa
+            tempo_humano_segundos = (ofx_itens * 30) + ((injecoes + baixas_efetuadas) * 60)
 
         if tempo_humano_segundos < 60:
             tempo_humano_segundos = 60
@@ -249,6 +250,7 @@ class DashboardMixin:
             add_linha(frame_tabela, "Contas processadas no lote:", f"{total_contas}")
             add_linha(frame_tabela, "Transações de extrato verificadas:", f"{ofx_itens}")
             add_linha(frame_tabela, "Lançamentos importados no SIGA:", f"{injecoes}")
+            add_linha(frame_tabela, "Baixas de pagamento efetuadas:", f"{baixas_efetuadas}")
         add_linha(frame_tabela, "Taxa de assertividade:", f"{assertividade:.1f}%", cor_valor=tema.VERDE_TEXTO if assertividade > 95 else tema.AMARELO_TEXTO, negrito=True)
 
         # Divisor

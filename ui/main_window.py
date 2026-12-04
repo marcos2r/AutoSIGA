@@ -243,7 +243,7 @@ class MainWindow(CredenciaisMixin, LoteExtratosMixin, AcoesSigaMixin, CatalogoSi
         frame_arquivos = ctk.CTkFrame(self.frame_card, fg_color="transparent")
         frame_arquivos.pack(fill="x", padx=15, pady=(2, 4))
         self.botao_carregar = BotaoPrimario(
-            frame_arquivos, text="Selecionar extratos (OFX / XLS)   Ctrl+O", font=("Open Sans", 13, "bold"),
+            frame_arquivos, text="Selecionar extratos (OFX / XLS / PDF)   Ctrl+O", font=("Open Sans", 13, "bold"),
             fg_color=tema.AZUL_NAVBAR, hover_color=tema.AZUL_NAVBAR_HOVER, text_color=tema.BRANCO,
             corner_radius=4, height=34, command=self.selecionar_arquivo
         )

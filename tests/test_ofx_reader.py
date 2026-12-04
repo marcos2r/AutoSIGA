@@ -113,16 +113,16 @@ def test_parse_ofx_sem_ledgerbal_deixa_saldo_none(tmp_path):
     assert len(dados["transacoes"]) == 3
 
 
-@pytest.mark.parametrize("enfeite", ["1.00", "1", "0.00"])
-def test_parse_ofx_saldo_de_enfeite_fica_none(tmp_path, enfeite):
-    # 0,00 e 1,00 no BALAMT são enfeite do banco, não saldo: a prova real fica "não conferido"
-    arquivo = tmp_path / "enfeite.ofx"
-    arquivo.write_bytes(OFX_SICOOB.replace("<BALAMT>530.00", f"<BALAMT>{enfeite}").encode("cp1252"))
+@pytest.mark.parametrize("valor_str, esperado", [("0.00", 0.0), ("1.00", 1.0), ("1", 1.0)])
+def test_parse_ofx_preserva_saldo_zero_e_um(tmp_path, valor_str, esperado):
+    # Saldos 0,00 e 1,00 no BALAMT são reais em contas com aplicação automática (Sicredinvest)
+    arquivo = tmp_path / "saldo_baixo.ofx"
+    arquivo.write_bytes(OFX_SICOOB.replace("<BALAMT>530.00", f"<BALAMT>{valor_str}").encode("cp1252"))
 
     dados = OfxReader.parse_file(str(arquivo))
 
-    assert dados["saldo_atual"] is None
-    assert dados["data_saldo"] is None
+    assert dados["saldo_atual"] == esperado
+    assert dados["data_saldo"] == "31/08/2026"
 
 
 def test_acento_do_ofx_gravado_em_utf8_com_charset_1252_e_corrigido():

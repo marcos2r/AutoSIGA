@@ -181,3 +181,63 @@ def test_excel_sem_baixas_nao_cria_a_aba(tmp_path):
     Exportador.gerar_excel_lote({"extratos": [ResultadoExtrato("1", "10130", "DR", "CORRENTE", "conciliado")]}, [],
                                 str(filepath))
     assert "Baixas de Energia" not in openpyxl.load_workbook(filepath).sheetnames
+
+
+def test_resumo_do_lote_conta_apenas_baixas_efetuadas(tmp_path):
+    import openpyxl
+
+    from controllers.baixa_contas_pagar import (
+        BOLETO,
+        DecisaoPagamento,
+        PagamentoExtrato,
+        ResultadoPagamento,
+    )
+    from controllers.baixa_energia import (
+        BAIXADA,
+        BAIXAR,
+        FALHOU,
+        JA_BAIXADA,
+        DebitoEnergia,
+        Decisao,
+        ResultadoBaixa,
+    )
+    from controllers.diferenca_extrato import contar_baixas_efetuadas
+    from controllers.prova_real import ResultadoExtrato
+
+    r1 = ResultadoExtrato(
+        "12345-6",
+        "10123",
+        "ADM - CENTRAL",
+        "CORRENTE",
+        "conciliado",
+        baixas=[
+            ResultadoBaixa(Decisao(DebitoEnergia("03/11/2026", 100.0, "1"), BAIXAR, ""), BAIXADA),
+            ResultadoBaixa(Decisao(DebitoEnergia("04/11/2026", 50.0, "2"), JA_BAIXADA, ""), JA_BAIXADA),
+        ],
+        baixas_cp=[
+            ResultadoPagamento(
+                DecisaoPagamento(PagamentoExtrato("05/11/2026", 200.0, "FORN A", "111", BOLETO), BAIXAR, ""),
+                BAIXADA,
+            ),
+            ResultadoPagamento(
+                DecisaoPagamento(PagamentoExtrato("06/11/2026", 300.0, "FORN B", "222", BOLETO), BAIXAR, ""),
+                BAIXADA,
+            ),
+            ResultadoPagamento(
+                DecisaoPagamento(PagamentoExtrato("07/11/2026", 400.0, "FORN C", "333", BOLETO), BAIXAR, ""),
+                FALHOU,
+            ),
+        ],
+    )
+    r2 = ResultadoExtrato("67890-1", "10124", "ADM - SUL", "CORRENTE", "conciliado", baixas=None, baixas_cp=None)
+
+    assert contar_baixas_efetuadas(None) == 0
+    assert contar_baixas_efetuadas([r1, r2]) == 3
+
+    filepath = tmp_path / "resumo_baixas.xlsx"
+    Exportador.gerar_excel_lote({"extratos": [r1, r2], "injecoes": 1}, [], str(filepath))
+
+    linhas = dict(
+        openpyxl.load_workbook(filepath)["Resumo do Lote"].iter_rows(min_row=4, max_col=2, values_only=True)
+    )
+    assert linhas["Baixas de Pagamento Efetuadas"] == 3

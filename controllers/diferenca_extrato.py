@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 
 from controllers.baixa_contas_pagar import linhas_do_painel as linhas_dos_pagamentos
-from controllers.baixa_energia import linhas_do_painel
+from controllers.baixa_energia import BAIXADA, linhas_do_painel
 from controllers.catalogo_contas import ContaSiga
 from controllers.prova_real import (
     DIVERGE,
@@ -175,6 +175,15 @@ def _numero(mov: MovimentoSiga) -> str:
 def _efeito(valor: float) -> str:
     """Quanto o item soma à diferença, com sinal explícito."""
     return f"{'+' if valor >= 0 else '−'}{moeda(abs(valor))}"
+
+
+def contar_baixas_efetuadas(extratos: list[ResultadoExtrato] | None) -> int:
+    """Total de baixas de pagamento efetivamente executadas no SIGA (energia, boletos, PIX e cartão)."""
+    total = 0
+    for r in extratos or []:
+        total += sum(1 for b in (r.baixas or []) if b.situacao == BAIXADA)
+        total += sum(1 for b in (r.baixas_cp or []) if b.situacao == BAIXADA)
+    return total
 
 
 def _curta(descricao: str, limite: int = 60) -> str:

@@ -8,8 +8,10 @@ ao usuário, que decide o que fazer.
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import combinations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -37,6 +39,14 @@ _VAZIOS = ("", "-", "0,00", "0.00")
 # PIX recebido na conta da DR: pagamento de Bíblias/hinários de uma casa de oração, lançado pela
 # própria casa em outro módulo; só chega à Tesouraria no fechamento da casa
 _RE_PIX_RECEBIDO = re.compile(r"RECEBIMENTO\s+PIX", re.IGNORECASE)
+_MAX_PARCELAS_SOMA = 6
+_MAX_CANDIDATOS_SOMA = 12
+_PALAVRAS_GENERICAS = frozenset(
+    "PAGAMENTO RECEBIMENTO LIQUIDACAO BOLETO PIX TED DOC DEB CRED DEBITO CREDITO "
+    "AUTOMATICO CONVENIOS TRANSF TRANSFERENCIA ENTRE CONTAS DEPOSITO DINHEIRO CAIXA "
+    "CHEQUE SAQUE TARIFA APLICACAO RESGATE RENDIMENTO FATURA CARTAO PARCELA PARC REF "
+    "SICREDI SICOOB BANCO LTDA EIRELI EPP CIA DOS DAS COM POR PARA SEM DEL PELA PELO".split()
+)
 
 
 @dataclass
@@ -232,6 +242,9 @@ def parear(movimentos_banco: list[tuple[Any, ...]],
     # no extrato da aplicação, e o SIGA tem um lançamento por aviso): casa pela soma do dia.
     livres, sobras = casar_pela_soma(livres, sobras)
     sobras, livres = casar_pela_soma(sobras, livres)
+    # Pagamento único lançado no SIGA e fracionado pelo banco em dias próximos (ou inverso)
+    livres, sobras = casar_pela_soma_proxima(livres, sobras)
+    sobras, livres = casar_pela_soma_proxima(sobras, livres)
     return sobras, livres
 
 
@@ -254,6 +267,76 @@ def casar_pela_soma(agrupados: list[Any], detalhados: list[Any]) -> tuple[list[A
         grupo = [d for d in restantes_det if d.data == agr.data and (d.valor > 0) == (agr.valor > 0)]
         if len(grupo) >= 2 and abs(sum(d.valor for d in grupo) - agr.valor) <= TOLERANCIA:
             restantes_det = [d for d in restantes_det if not any(d is g for g in grupo)]
+        else:
+            restantes_agr.append(agr)
+    return restantes_agr, restantes_det
+
+
+def _palavras_chave(texto: str) -> list[str]:
+    """Tokens alfabéticos representativos do favorecido/histórico (sem código nem termo bancário)."""
+    sem_acento = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode("ascii").upper()
+    limpo = re.sub(r"[^A-Z0-9]+", " ", sem_acento)
+    vistas: list[str] = []
+    for tok in limpo.split():
+        if len(tok) < 3 or any(ch.isdigit() for ch in tok) or tok in _PALAVRAS_GENERICAS:
+            continue
+        if tok not in vistas:
+            vistas.append(tok)
+    return vistas
+
+
+def _palavras_parecidas(a: str, b: str) -> bool:
+    return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
+
+
+def _textos_compativeis(texto_a: str, texto_b: str) -> bool:
+    """Confirma se os dois movimentos identificam o mesmo favorecido/operação."""
+    a, b = _palavras_chave(texto_a), _palavras_chave(texto_b)
+    if not a or not b:
+        return False
+    em_comum = [p for p in a if any(_palavras_parecidas(p, q) for q in b)]
+    if len(a) >= 2 and len(b) >= 2:
+        return len(em_comum) >= 2
+    return len(em_comum) >= 1 and len(em_comum[0]) >= 4
+
+
+def _texto_do_mov(mov: Any) -> str:
+    return str(getattr(mov, "historico", "") or getattr(mov, "descricao", "") or "")
+
+
+def casar_pela_soma_proxima(agrupados: list[Any], detalhados: list[Any]) -> tuple[list[Any], list[Any]]:
+    """Casa um movimento com 2+ parcelas do outro lado em até `DIAS_TOLERANCIA` dias.
+
+    Exige mesmo sentido, janela de data próxima, favorecido/texto compatível e solução
+    única (sem ambiguidade entre combinações diferentes somando o mesmo valor).
+    """
+    restantes_det = list(detalhados)
+    restantes_agr = []
+    for agr in agrupados:
+        dia_agr = _data(agr.data)
+        texto_agr = _texto_do_mov(agr)
+        if not dia_agr or not texto_agr:
+            restantes_agr.append(agr)
+            continue
+        candidatos = [
+            d for d in restantes_det
+            if (d.valor > 0) == (agr.valor > 0)
+            and (dia_d := _data(d.data)) is not None
+            and abs((dia_d - dia_agr).days) <= DIAS_TOLERANCIA
+            and _textos_compativeis(texto_agr, _texto_do_mov(d))
+        ]
+        if not (2 <= len(candidatos) <= _MAX_CANDIDATOS_SOMA):
+            restantes_agr.append(agr)
+            continue
+        solucoes = [
+            comb
+            for k in range(2, min(len(candidatos), _MAX_PARCELAS_SOMA) + 1)
+            for comb in combinations(candidatos, k)
+            if abs(sum(d.valor for d in comb) - agr.valor) <= TOLERANCIA
+        ]
+        if len(solucoes) == 1:
+            escolhidos = solucoes[0]
+            restantes_det = [d for d in restantes_det if not any(d is e for e in escolhidos)]
         else:
             restantes_agr.append(agr)
     return restantes_agr, restantes_det

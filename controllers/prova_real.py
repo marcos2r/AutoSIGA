@@ -8,11 +8,27 @@ ao usuário, que decide o que fazer.
 
 import logging
 import re
-import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime
-from itertools import combinations
 from typing import TYPE_CHECKING, Any
+
+from controllers.pareamento_extrato import (
+    DIAS_DEPOSITO,
+    DIAS_TOLERANCIA,
+    TOLERANCIA,
+    casar_pela_soma,
+    casar_pela_soma_proxima,
+    parear_movimentos,
+    parse_data,
+)
+
+__all__ = [
+    "DIAS_DEPOSITO",
+    "DIAS_TOLERANCIA",
+    "TOLERANCIA",
+    "casar_pela_soma",
+    "casar_pela_soma_proxima",
+    "parear_movimentos",
+]
 
 if TYPE_CHECKING:
     from controllers.baixa_contas_pagar import ResultadoPagamento
@@ -29,28 +45,12 @@ CONTA_NAO_ENCONTRADA = "conta_nao_encontrada"
 MES_FECHADO = "mes_fechado"
 RECUSADO = "recusado"
 
-TOLERANCIA = 0.01
-# Lançamento manual com a data do dia útil seguinte ou anterior (fim de semana, feriado)
-DIAS_TOLERANCIA = 3
-# Depósito em espécie/ATM lançado na semana anterior e compensado após feriado/fim de semana
-DIAS_DEPOSITO = 7
-
 # Sinal de cada movimento do XLS de aplicação na conta 103 do SIGA
 _SINAL_MOVIMENTO = {"APLICACAO": 1, "RESGATE": -1, "RENDIMENTO": 1}
 _VAZIOS = ("", "-", "0,00", "0.00")
 # PIX recebido na conta da DR: pagamento de Bíblias/hinários de uma casa de oração, lançado pela
 # própria casa em outro módulo; só chega à Tesouraria no fechamento da casa
 _RE_PIX_RECEBIDO = re.compile(r"RECEBIMENTO\s+PIX", re.IGNORECASE)
-_RE_DEPOSITO = re.compile(r"\bDEP(?:[OÓ]SITO|\.)?\b", re.IGNORECASE)
-_RE_DOC_DEPOSITO = re.compile(r"(?<!\d)\d{7,12}(?!\d)")
-_MAX_PARCELAS_SOMA = 6
-_MAX_CANDIDATOS_SOMA = 12
-_PALAVRAS_GENERICAS = frozenset(
-    "PAGAMENTO RECEBIMENTO LIQUIDACAO BOLETO PIX TED DOC DEB CRED DEBITO CREDITO "
-    "AUTOMATICO CONVENIOS TRANSF TRANSFERENCIA ENTRE CONTAS DEPOSITO DINHEIRO CAIXA "
-    "CHEQUE SAQUE TARIFA APLICACAO RESGATE RENDIMENTO FATURA CARTAO PARCELA PARC REF "
-    "SICREDI SICOOB BANCO LTDA EIRELI EPP CIA DOS DAS COM POR PARA SEM DEL PELA PELO".split()
-)
 
 
 @dataclass
@@ -212,139 +212,11 @@ def sobras_no_siga(movimentos_banco: list[tuple[Any, ...]],
 
 def parear(movimentos_banco: list[tuple[Any, ...]],
            linhas_siga: list[dict[str, Any]] | None) -> tuple[list[MovimentoSiga], list[MovimentoBanco]]:
-    """Pareia o SIGA com o banco e devolve o que sobrou de cada lado.
-
-    O pareamento é um para um, por valor: primeiro na mesma data e, numa segunda
-    passada, com até `DIAS_TOLERANCIA` dias de diferença (lançamento manual com a data do
-    dia útil seguinte ou anterior). Dois lançamentos iguais no SIGA para um só no banco
-    deixam uma sobra. Por último, o que sobrou casa pela soma do dia (`casar_pela_soma`).
-
-    Returns:
-        tuple: (lançamentos do SIGA sem par no banco, movimentos do banco sem lançamento no SIGA).
-    """
-    livres = [MovimentoBanco(*mov) for mov in movimentos_banco]
-    pendentes = []
-    for mov in normalizar_linhas_siga(linhas_siga):
-        par = next((i for i, b in enumerate(livres)
-                    if b.data == mov.data and abs(b.valor - mov.valor) <= TOLERANCIA), None)
-        if par is None:
-            pendentes.append(mov)
-        else:
-            livres.pop(par)
-
-    sobras = []
-    for mov in pendentes:
-        dia = _data(mov.data)
-        perto = [(abs((d - dia).days), i) for i, b in enumerate(livres)
-                 if dia and (d := _data(b.data)) and abs((d - dia).days) <= DIAS_TOLERANCIA
-                 and abs(b.valor - mov.valor) <= TOLERANCIA]
-        if perto:
-            livres.pop(min(perto)[1])
-        else:
-            sobras.append(mov)
-    sobras, livres = _parear_depositos(sobras, livres)
-    # Um lado agrupado e o outro detalhado (o Sicredi soma os resgates do dia numa linha só
-    # no extrato da aplicação, e o SIGA tem um lançamento por aviso): casa pela soma do dia.
-    livres, sobras = casar_pela_soma(livres, sobras)
-    sobras, livres = casar_pela_soma(sobras, livres)
-    # Pagamento único lançado no SIGA e fracionado pelo banco em dias próximos (ou inverso)
-    livres, sobras = casar_pela_soma_proxima(livres, sobras)
-    sobras, livres = casar_pela_soma_proxima(sobras, livres)
-    return sobras, livres
-
-
-def casar_pela_soma(agrupados: list[Any], detalhados: list[Any]) -> tuple[list[Any], list[Any]]:
-    """Casa um movimento com a soma de vários do outro lado, do mesmo dia e do mesmo sentido.
-
-    Roda só sobre o que ficou sem par um para um. Usa todos os detalhados do dia e sentido
-    (sem buscar subconjuntos), para não casar por coincidência; precisa de pelo menos dois.
-
-    Args:
-        agrupados: Movimentos que podem ser o total de um dia (objetos com `data` e `valor`).
-        detalhados: Movimentos do outro lado que podem compor esse total.
-
-    Returns:
-        tuple: (agrupados que não casaram, detalhados que não casaram).
-    """
-    restantes_det = list(detalhados)
-    restantes_agr = []
-    for agr in agrupados:
-        grupo = [d for d in restantes_det if d.data == agr.data and (d.valor > 0) == (agr.valor > 0)]
-        if len(grupo) >= 2 and abs(sum(d.valor for d in grupo) - agr.valor) <= TOLERANCIA:
-            restantes_det = [d for d in restantes_det if not any(d is g for g in grupo)]
-        else:
-            restantes_agr.append(agr)
-    return restantes_agr, restantes_det
-
-
-def _palavras_chave(texto: str) -> list[str]:
-    """Tokens alfabéticos representativos do favorecido/histórico (sem código nem termo bancário)."""
-    sem_acento = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode("ascii").upper()
-    limpo = re.sub(r"[^A-Z0-9]+", " ", sem_acento)
-    vistas: list[str] = []
-    for tok in limpo.split():
-        if len(tok) < 3 or any(ch.isdigit() for ch in tok) or tok in _PALAVRAS_GENERICAS:
-            continue
-        if tok not in vistas:
-            vistas.append(tok)
-    return vistas
-
-
-def _palavras_parecidas(a: str, b: str) -> bool:
-    return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
-
-
-def _textos_compativeis(texto_a: str, texto_b: str) -> bool:
-    """Confirma se os dois movimentos identificam o mesmo favorecido/operação."""
-    a, b = _palavras_chave(texto_a), _palavras_chave(texto_b)
-    if not a or not b:
-        return False
-    em_comum = [p for p in a if any(_palavras_parecidas(p, q) for q in b)]
-    if len(a) >= 2 and len(b) >= 2:
-        return len(em_comum) >= 2
-    return len(em_comum) >= 1 and len(em_comum[0]) >= 4
-
-
-def _texto_do_mov(mov: Any) -> str:
-    return str(getattr(mov, "historico", "") or getattr(mov, "descricao", "") or "")
-
-
-def casar_pela_soma_proxima(agrupados: list[Any], detalhados: list[Any]) -> tuple[list[Any], list[Any]]:
-    """Casa um movimento com 2+ parcelas do outro lado em até `DIAS_TOLERANCIA` dias.
-
-    Exige mesmo sentido, janela de data próxima, favorecido/texto compatível e solução
-    única (sem ambiguidade entre combinações diferentes somando o mesmo valor).
-    """
-    restantes_det = list(detalhados)
-    restantes_agr = []
-    for agr in agrupados:
-        dia_agr = _data(agr.data)
-        texto_agr = _texto_do_mov(agr)
-        if not dia_agr or not texto_agr:
-            restantes_agr.append(agr)
-            continue
-        candidatos = [
-            d for d in restantes_det
-            if (d.valor > 0) == (agr.valor > 0)
-            and (dia_d := _data(d.data)) is not None
-            and abs((dia_d - dia_agr).days) <= DIAS_TOLERANCIA
-            and _textos_compativeis(texto_agr, _texto_do_mov(d))
-        ]
-        if not (2 <= len(candidatos) <= _MAX_CANDIDATOS_SOMA):
-            restantes_agr.append(agr)
-            continue
-        solucoes = [
-            comb
-            for k in range(2, min(len(candidatos), _MAX_PARCELAS_SOMA) + 1)
-            for comb in combinations(candidatos, k)
-            if abs(sum(d.valor for d in comb) - agr.valor) <= TOLERANCIA
-        ]
-        if len(solucoes) == 1:
-            escolhidos = solucoes[0]
-            restantes_det = [d for d in restantes_det if not any(d is e for e in escolhidos)]
-        else:
-            restantes_agr.append(agr)
-    return restantes_agr, restantes_det
+    """Pareia o SIGA com o banco e devolve ``(sobras_siga, faltas_banco)``."""
+    return parear_movimentos(
+        [MovimentoBanco(*mov) for mov in movimentos_banco],
+        normalizar_linhas_siga(linhas_siga),
+    )
 
 
 def duplicidades(sobras: list[MovimentoSiga] | None,
@@ -372,9 +244,9 @@ def duplicidades(sobras: list[MovimentoSiga] | None,
             pareados.remove(s)  # tira a própria sobra; o que fica teve par no banco
     achadas = []
     for s in sobras:
-        dia = _data(s.data)
+        dia = parse_data(s.data)
         gemeos = [(abs((d - dia).days), m) for m in pareados
-                  if dia and (d := _data(m.data)) and abs((d - dia).days) <= DIAS_TOLERANCIA
+                  if dia and (d := parse_data(m.data)) and abs((d - dia).days) <= DIAS_TOLERANCIA
                   and abs(m.valor - s.valor) <= TOLERANCIA and _historico_parecido(m.historico, s.historico)]
         if gemeos:
             achadas.append(Duplicidade(s, min(gemeos, key=lambda g: g[0])[1]))
@@ -385,13 +257,6 @@ def _historico_parecido(a: str, b: str) -> bool:
     """Históricos iguais sem diferença de caixa e espaços, ou um contido no outro (vazio casa com tudo)."""
     x, y = " ".join(a.split()).casefold(), " ".join(b.split()).casefold()
     return not x or not y or x in y or y in x
-
-
-def _data(texto: str) -> datetime | None:
-    try:
-        return datetime.strptime(str(texto).strip(), "%d/%m/%Y")
-    except ValueError:
-        return None
 
 
 def moeda(valor: float | None) -> str:
@@ -445,47 +310,3 @@ def resumo_resultado(r: ResultadoExtrato) -> tuple[str, str]:
         return "alerta", (f"⚠ Diferença de {moeda(r.saldo.diferenca)} (SIGA {moeda(r.saldo.saldo_siga)} × "
                           f"banco {moeda(r.saldo.saldo_banco)}){sobras}{pendentes}")
     return ("alerta" if r.pendentes else "neutro"), f"— Não conferido: {r.saldo.motivo}{pendentes}"
-
-
-def _eh_deposito(mov: Any) -> bool:
-    return mov.valor > 0 and bool(_RE_DEPOSITO.search(_texto_do_mov(mov)))
-
-
-def _docs_deposito(mov: Any) -> list[str]:
-    return _RE_DOC_DEPOSITO.findall(_texto_do_mov(mov))
-
-
-def _mesmo_comprovante(docs_a: list[str], docs_b: list[str]) -> bool:
-    return any(abs(len(a) - len(b)) <= 2 and (a == b or a.startswith(b) or b.startswith(a))
-               for a in docs_a for b in docs_b)
-
-
-def _parear_depositos(
-    sobras: list[MovimentoSiga], livres: list[MovimentoBanco]
-) -> tuple[list[MovimentoSiga], list[MovimentoBanco]]:
-    """Pareia depósitos com data distante pelo nº do comprovante e, sem conflito, até `DIAS_DEPOSITO`."""
-    restantes: list[MovimentoSiga] = []
-    for mov in sobras:
-        docs_s = _docs_deposito(mov) if _eh_deposito(mov) else []
-        dia_s = _data(mov.data)
-        cands = [
-            (abs((d_b - dia_s).days) if dia_s and (d_b := _data(b.data)) else 0, i)
-            for i, b in enumerate(livres)
-            if docs_s and _eh_deposito(b) and abs(b.valor - mov.valor) <= TOLERANCIA
-            and _mesmo_comprovante(docs_s, _docs_deposito(b))
-        ]
-        livres.pop(min(cands)[1]) if cands else restantes.append(mov)
-
-    sobras_finais: list[MovimentoSiga] = []
-    for mov in restantes:
-        dia_s = _data(mov.data) if _eh_deposito(mov) else None
-        docs_s = _docs_deposito(mov)
-        cands = [
-            ((d_b - dia_s).days, i)
-            for i, b in enumerate(livres)
-            if dia_s and _eh_deposito(b) and abs(b.valor - mov.valor) <= TOLERANCIA
-            and (d_b := _data(b.data)) is not None and 0 <= (d_b - dia_s).days <= DIAS_DEPOSITO
-            and not (docs_s and (docs_b := _docs_deposito(b)) and not _mesmo_comprovante(docs_s, docs_b))
-        ]
-        livres.pop(min(cands)[1]) if cands else sobras_finais.append(mov)
-    return sobras_finais, livres

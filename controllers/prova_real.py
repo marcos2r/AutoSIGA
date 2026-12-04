@@ -32,6 +32,8 @@ RECUSADO = "recusado"
 TOLERANCIA = 0.01
 # Lançamento manual com a data do dia útil seguinte ou anterior (fim de semana, feriado)
 DIAS_TOLERANCIA = 3
+# Depósito em espécie/ATM lançado na semana anterior e compensado após feriado/fim de semana
+DIAS_DEPOSITO = 7
 
 # Sinal de cada movimento do XLS de aplicação na conta 103 do SIGA
 _SINAL_MOVIMENTO = {"APLICACAO": 1, "RESGATE": -1, "RENDIMENTO": 1}
@@ -39,6 +41,8 @@ _VAZIOS = ("", "-", "0,00", "0.00")
 # PIX recebido na conta da DR: pagamento de Bíblias/hinários de uma casa de oração, lançado pela
 # própria casa em outro módulo; só chega à Tesouraria no fechamento da casa
 _RE_PIX_RECEBIDO = re.compile(r"RECEBIMENTO\s+PIX", re.IGNORECASE)
+_RE_DEPOSITO = re.compile(r"\bDEP(?:[OÓ]SITO|\.)?\b", re.IGNORECASE)
+_RE_DOC_DEPOSITO = re.compile(r"(?<!\d)\d{7,12}(?!\d)")
 _MAX_PARCELAS_SOMA = 6
 _MAX_CANDIDATOS_SOMA = 12
 _PALAVRAS_GENERICAS = frozenset(
@@ -238,6 +242,7 @@ def parear(movimentos_banco: list[tuple[Any, ...]],
             livres.pop(min(perto)[1])
         else:
             sobras.append(mov)
+    sobras, livres = _parear_depositos(sobras, livres)
     # Um lado agrupado e o outro detalhado (o Sicredi soma os resgates do dia numa linha só
     # no extrato da aplicação, e o SIGA tem um lançamento por aviso): casa pela soma do dia.
     livres, sobras = casar_pela_soma(livres, sobras)
@@ -440,3 +445,47 @@ def resumo_resultado(r: ResultadoExtrato) -> tuple[str, str]:
         return "alerta", (f"⚠ Diferença de {moeda(r.saldo.diferenca)} (SIGA {moeda(r.saldo.saldo_siga)} × "
                           f"banco {moeda(r.saldo.saldo_banco)}){sobras}{pendentes}")
     return ("alerta" if r.pendentes else "neutro"), f"— Não conferido: {r.saldo.motivo}{pendentes}"
+
+
+def _eh_deposito(mov: Any) -> bool:
+    return mov.valor > 0 and bool(_RE_DEPOSITO.search(_texto_do_mov(mov)))
+
+
+def _docs_deposito(mov: Any) -> list[str]:
+    return _RE_DOC_DEPOSITO.findall(_texto_do_mov(mov))
+
+
+def _mesmo_comprovante(docs_a: list[str], docs_b: list[str]) -> bool:
+    return any(abs(len(a) - len(b)) <= 2 and (a == b or a.startswith(b) or b.startswith(a))
+               for a in docs_a for b in docs_b)
+
+
+def _parear_depositos(
+    sobras: list[MovimentoSiga], livres: list[MovimentoBanco]
+) -> tuple[list[MovimentoSiga], list[MovimentoBanco]]:
+    """Pareia depósitos com data distante pelo nº do comprovante e, sem conflito, até `DIAS_DEPOSITO`."""
+    restantes: list[MovimentoSiga] = []
+    for mov in sobras:
+        docs_s = _docs_deposito(mov) if _eh_deposito(mov) else []
+        dia_s = _data(mov.data)
+        cands = [
+            (abs((d_b - dia_s).days) if dia_s and (d_b := _data(b.data)) else 0, i)
+            for i, b in enumerate(livres)
+            if docs_s and _eh_deposito(b) and abs(b.valor - mov.valor) <= TOLERANCIA
+            and _mesmo_comprovante(docs_s, _docs_deposito(b))
+        ]
+        livres.pop(min(cands)[1]) if cands else restantes.append(mov)
+
+    sobras_finais: list[MovimentoSiga] = []
+    for mov in restantes:
+        dia_s = _data(mov.data) if _eh_deposito(mov) else None
+        docs_s = _docs_deposito(mov)
+        cands = [
+            ((d_b - dia_s).days, i)
+            for i, b in enumerate(livres)
+            if dia_s and _eh_deposito(b) and abs(b.valor - mov.valor) <= TOLERANCIA
+            and (d_b := _data(b.data)) is not None and 0 <= (d_b - dia_s).days <= DIAS_DEPOSITO
+            and not (docs_s and (docs_b := _docs_deposito(b)) and not _mesmo_comprovante(docs_s, docs_b))
+        ]
+        livres.pop(min(cands)[1]) if cands else sobras_finais.append(mov)
+    return sobras_finais, livres

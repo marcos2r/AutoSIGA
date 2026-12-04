@@ -214,3 +214,56 @@ def test_soma_em_dias_proximos_nao_casa_quando_ha_ambiguidade():
     siga = [_linha("10/11/2026", saida="1.000,00", historico="NF 1 - CLAUDIANE SECCO CAETANO")]
     sobras, faltas = parear(banco, siga)
     assert len(sobras) == 1 and len(faltas) == 3
+
+
+def test_depositos_conta_10130_comprovante_e_atm_apos_feriado():
+    """Caso real da 10130: 7 depósitos por comprovante (10x9 dígitos), 1 ATM (+4 dias) e diferença de -655."""
+    siga = [
+        _linha("03/11/2026", entrada="297,00", historico="DEP. BANCÁRIO 3178820230-BR 10-0258 - DISTRITO MACAÚBA"),
+        _linha("07/11/2026", entrada="547,00", historico="DEP. BANCÁRIO 3115530013 BR 10-0244 - DISTRITO INDÁPOLIS"),
+        _linha("12/11/2026", entrada="672,00", historico="DEP. BANCÁRIO 3856275304-BR 10-0243 - PARQUE NOVA DOURADOS"),
+        _linha("14/11/2026", entrada="267,00", historico="DEP. BANCÁRIO 3115529864 BR 10-0244 - DISTRITO INDÁPOLIS"),
+        _linha("19/11/2026", entrada="50,00", historico="DEP. BANCÁRIO 3856275134-BR 10-0243 - PARQUE NOVA DOURADOS"),
+        _linha("19/11/2026", entrada="30,00", historico="DEP. BANCÁRIO 3254179030-BR 10-0054 - VILA PLANALTO"),
+        _linha("21/11/2026", entrada="62,00", historico="DEP. BANCÁRIO 3115529945 BR 10-0244 - DISTRITO INDÁPOLIS"),
+        _linha("22/11/2026", entrada="620,00", historico="DEP. BANCÁRIO 3172827518 BR 10-0060 - JARDIM CLÍMAX"),
+        _linha("26/11/2026", entrada="37,00", historico="DEP. BANCÁRIO 3856252860-BR 10-0243 - PARQUE NOVA DOURADOS"),
+    ]
+    banco = [
+        ("03/11/2026", 302.0, "DEP DINHEIRO CAIXA AG-317882023"),
+        ("04/11/2026", 600.0, "DEP DINHEIRO ATM-386d890f"),
+        ("12/11/2026", 547.0, "DEP DINHEIRO CAIXA AG-311553001"),
+        ("16/11/2026", 672.0, "DEP DINHEIRO CAIXA AG-385627530"),
+        ("23/11/2026", 30.0, "DEP DINHEIRO CAIXA AG-325417903"),
+        ("23/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798"),
+        ("27/11/2026", 62.0, "DEP DINHEIRO CAIXA AG-311552994"),
+        ("27/11/2026", 267.0, "DEP DINHEIRO CAIXA AG-311552986"),
+        ("30/11/2026", 37.0, "DEP DINHEIRO CAIXA AG-385625286"),
+        ("30/11/2026", 50.0, "DEP DINHEIRO ATM-859b53a4"),
+        ("30/11/2026", 620.0, "DEP DINHEIRO CAIXA AG-317282751"),
+    ]
+    sobras, faltas = parear(banco, siga)
+    assert [s.valor for s in sobras] == [297.0]
+    assert [f.valor for f in faltas] == [302.0, 600.0, 50.0]
+    assert sum(s.valor for s in sobras) - sum(f.valor for f in faltas) == -655.0
+
+
+def test_deposito_com_comprovante_igual_e_valor_diferente_nao_casa():
+    banco = [("03/11/2026", 302.0, "DEP DINHEIRO CAIXA AG-317882023")]
+    siga = [_linha("03/11/2026", entrada="297,00", historico="DEP. BANCÁRIO 3178820230-BR")]
+    sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 1
+
+
+def test_depositos_com_comprovantes_diferentes_em_7_dias_nao_casam():
+    banco = [("17/11/2026", 100.0, "DEP DINHEIRO CAIXA AG-999999999")]
+    siga = [_linha("12/11/2026", entrada="100,00", historico="DEP. BANCÁRIO 1111111111-BR")]
+    sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 1
+
+
+def test_deposito_atm_fora_da_janela_de_7_dias_nao_casa():
+    banco = [("29/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798")]
+    siga = [_linha("19/11/2026", entrada="50,00", historico="DEP. BANCÁRIO 3856275134-BR")]
+    sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 1

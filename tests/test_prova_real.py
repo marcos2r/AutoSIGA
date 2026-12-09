@@ -217,7 +217,7 @@ def test_soma_em_dias_proximos_nao_casa_quando_ha_ambiguidade():
 
 
 def test_depositos_conta_10130_comprovante_e_atm_apos_feriado():
-    """Caso real da 10130: 7 depósitos por comprovante (10x9 dígitos), 1 ATM (+4 dias) e diferença de -655."""
+    """Caso real da 10130: depósitos por comprovante (10x9 dígitos), 1 ATM sem par e diferença de -655."""
     siga = [
         _linha("03/11/2026", entrada="297,00", historico="DEP. BANCÁRIO 3178820230-BR 10-0258 - DISTRITO MACAÚBA"),
         _linha("07/11/2026", entrada="547,00", historico="DEP. BANCÁRIO 3115530013 BR 10-0244 - DISTRITO INDÁPOLIS"),
@@ -235,7 +235,7 @@ def test_depositos_conta_10130_comprovante_e_atm_apos_feriado():
         ("12/11/2026", 547.0, "DEP DINHEIRO CAIXA AG-311553001"),
         ("16/11/2026", 672.0, "DEP DINHEIRO CAIXA AG-385627530"),
         ("23/11/2026", 30.0, "DEP DINHEIRO CAIXA AG-325417903"),
-        ("23/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798"),
+        ("23/11/2026", 50.0, "DEP DINHEIRO CAIXA AG-385627513"),
         ("27/11/2026", 62.0, "DEP DINHEIRO CAIXA AG-311552994"),
         ("27/11/2026", 267.0, "DEP DINHEIRO CAIXA AG-311552986"),
         ("30/11/2026", 37.0, "DEP DINHEIRO CAIXA AG-385625286"),
@@ -266,4 +266,40 @@ def test_deposito_atm_fora_da_janela_de_7_dias_nao_casa():
     banco = [("29/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798")]
     siga = [_linha("19/11/2026", entrada="50,00", historico="DEP. BANCÁRIO 3856275134-BR")]
     sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 1
+
+
+def test_deposito_atm_codigo_hex_casa_antes_de_outro_credito_igual():
+    """Cenário real: 859B53A4 (28/11) deve casar com ATM-859b53a4 (30/11), sem ser roubado por PIX/ATM anterior."""
+    banco = [
+        ("30/11/2026", 50.0, "RECEBIMENTO PIX-PIX_CRED 50599470178 VILMA ANASTACIO"),
+        ("30/11/2026", 50.0, "DEP DINHEIRO ATM-8f626bc8"),
+        ("30/11/2026", 50.0, "DEP DINHEIRO ATM-859b53a4"),
+    ]
+    siga = [_linha("28/11/2026", entrada="50,00", historico="DEP. BANCÁRIO 859B53A4-BR 10-0055 - DISTRITO PANAMBI")]
+    sobras, faltas = parear(banco, siga)
+    assert sobras == []
+    assert [f.descricao for f in faltas] == [
+        "RECEBIMENTO PIX-PIX_CRED 50599470178 VILMA ANASTACIO",
+        "DEP DINHEIRO ATM-8f626bc8",
+    ]
+
+
+def test_deposito_atm_mesmo_codigo_hex_casa_mesmo_com_data_distante():
+    banco = [("25/11/2026", 180.0, "DEP DINHEIRO ATM-4dd1a411")]
+    siga = [_linha("10/11/2026", entrada="180,00", historico="DEP. BANCÁRIO 4DD1A411-BR")]
+    assert parear(banco, siga) == ([], [])
+
+
+def test_depositos_atm_no_mesmo_dia_com_codigos_hex_diferentes_nao_casam():
+    banco = [("29/11/2026", 100.0, "DEP DINHEIRO ATM-ab0c0e20")]
+    siga = [_linha("29/11/2026", entrada="100,00", historico="DEP. BANCÁRIO D666C201-BR")]
+    sobras, faltas = parear(banco, siga)
+    assert len(sobras) == 1 and len(faltas) == 1
+
+
+def test_deposito_sem_comprovante_casa_em_ate_7_dias_mas_nao_em_10():
+    siga = [_linha("19/11/2026", entrada="50,00", historico="DEP. BANCÁRIO 10-0243 - PARQUE NOVA DOURADOS")]
+    assert parear([("23/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798")], siga) == ([], [])
+    sobras, faltas = parear([("29/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798")], siga)
     assert len(sobras) == 1 and len(faltas) == 1

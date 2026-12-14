@@ -7,11 +7,16 @@ A conciliação bancária entre múltiplas jurisdições (como a de Administraç
 
 ## ✨ Destaques da Versão v1.15.0
 
-- **Extrato do SIGA Lido Uma Vez por Conta**: A grade da `TES01701` é lida no começo de cada extrato e vira uma matriz em memória. Cada aplicação, resgate, recebimento, transferência e tarifa gravada entra nessa matriz, e as etapas seguintes decidem por ela, sem reconsultar o SIGA entre uma e outra. No fim, uma única releitura confere tudo e faz a prova real; só ela pode pedir nova tentativa do que faltou, com a mesma trava contra lançamento em dobro. Eram de 2 a 7 consultas por extrato de conta corrente; agora são no máximo 2 (uma só quando não há nada a gravar).
-- **Prováveis Duplicidades com Pedido de Exclusão**: Na prova real, lançamento do SIGA sem par no banco que repete outro já pareado (mesmo valor, data até 3 dias e histórico igual) aparece como "Excluir no SIGA" no cartão da conta, com o número do lançamento (`Lançto`) a excluir e o que fica, e na nova aba `Excluir no SIGA` do Excel. Valores iguais que também se repetem no banco (duas tarifas no mesmo dia) não são apontados. O robô só aponta: a exclusão fica com o usuário.
-- **Tempo por Etapa**: O lote mede quanto tempo gasta em cada etapa (consulta da TES01701, lançamentos, baixas, troca de localidade, tarifas...) e grava o total e a média no log e na nova aba `Tempos por Etapa` do Excel, para mostrar onde ainda vale otimizar.
-- **Menos Espera Fixa**: A abertura da `TES01701` e do filtro passa a esperar a tela de fato (página nova carregada, modal aberto com as contas) em vez de pausas fixas, que só voltam se a condição não vier. Saíram também a pausa de 2 s entre extratos e a de 2,5 s antes da conferência.
-- **Correção**: O total de lançamentos gravados passa a ser contado a cada gravação confirmada; antes, uma falha no meio contava zero e o navegador fechado no meio contava todos.
+- **Fatura do Cartão Empresarial Baixada pelo Extrato**: O XLS da fatura do cartão Sicredi entra no lote; cada compra é casada com uma provisão da Contas a Pagar e a fatura é baixada em lote agrupado, com o XLS anexado. Compra paga com desconto é reconhecida, e a fatura não baixada vira alerta com cada compra sem provisão.
+- **Extratos em PDF do Sicredi**: Conta corrente e aplicação/poupança em PDF entram no lote como os `.ofx` e `.xls`.
+- **Arquivos Renomeados na Origem**: Extratos e faturas do cartão ganham nome com conta SIGA, banco, conta e período.
+- **Provisões Vencidas sem Baixa**: Relatório por localidade dos últimos 4 meses no painel e na aba `Provisões Vencidas` do Excel.
+- **Faturas do Site da Energisa**: O botão `Importar PDFs do site`, na aba Energia, traz as faturas que não chegam por e-mail; débitos de energia sem provisão no SIGA aparecem no painel do extrato.
+- **Prova Real Mais Inteligente**: Casa pela soma do dia, pagamentos fracionados pelo favorecido e depósitos compensados após feriado pelo comprovante; PIX das casas de oração ficam à parte na DR; prováveis duplicidades aparecem como "Excluir no SIGA".
+- **Mais Rápido**: O extrato do SIGA é lido no máximo 2 vezes por conta (eram até 7), sem pausas fixas; o tempo de cada etapa vai para o log e a aba `Tempos por Etapa`.
+- **Correções**: Contas a Pagar (adiantamentos, siglas e nomes cortados), provisão de energia sem duplicidade e com a data certa, checagem de ofertas já importadas, notificações do SIGA que bloqueavam rotinas, localidades com nomes diferentes e acentos do OFX.
+
+O detalhe completo está em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 Histórico das versões anteriores em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 

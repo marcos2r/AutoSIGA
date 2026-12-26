@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import bot.grade_contas_pagar as grade_contas_pagar
 from bot.siga_bot import SigaBot
 
 
@@ -69,7 +70,8 @@ def criar_bot(monkeypatch, modulo, tipo_lote, dados=None):
         tuple: (bot, registro) — `registro` guarda Select2, campos, gravações,
         status e capturas de tela na ordem em que aconteceram.
     """
-    monkeypatch.setattr(modulo, "time", SimpleNamespace(sleep=lambda s: None))
+    for mod in (modulo, grade_contas_pagar):
+        monkeypatch.setattr(mod, "time", SimpleNamespace(sleep=lambda s: None))
     registro = SimpleNamespace(select2=[], campos=[], gravacoes=0, status=[], capturas=[], mensagens=[])
     callbacks = {"show_message": lambda *args: registro.mensagens.append(args)}
     bot = SigaBot([], callbacks=callbacks, tipo_lote=tipo_lote)
@@ -80,6 +82,7 @@ def criar_bot(monkeypatch, modulo, tipo_lote, dados=None):
         registro.gravacoes += 1
 
     monkeypatch.setattr(bot, "_verificar_sessao_ativa", lambda page: None)
+    monkeypatch.setattr(bot, "_lancadas_depois_do_pagamento", lambda page, pagamentos: set())
     monkeypatch.setattr(bot, "esperar_loading", lambda page: None)
     monkeypatch.setattr(bot, "selecionar_select2",
                         lambda page, campo, termo, dropdown_is_ajax=True: registro.select2.append((campo, termo)))

@@ -1,20 +1,17 @@
-# AutoSIGA v1.15.0 🚀
+# AutoSIGA v1.16.0 🚀
 
 **AutoSIGA** é um motor avançado de RPA (Robotic Process Automation) construído em Python, voltado para a automatização e conciliação de tesourarias baseadas nas regras IT.TES.05. Ele cruza digitalmente extratos bancários brutos (`.OFX`) com o painel contábil administrativo SIGA (Sistema de Informação e Gestão), injetando dados, poupando centenas de horas humanas e reduzindo a taxa de erros a zero.
 
 ## 🎯 Por que o AutoSIGA existe?
 A conciliação bancária entre múltiplas jurisdições (como a de Administração/Conta Corrente e de Ponto de Pregação/Fundo de Aplicação) no SIGA era uma tarefa manual, exaustiva e suscetível à desorganização humana. O AutoSIGA atua como um robô que enxerga o sistema exatamente como você.
 
-## ✨ Destaques da Versão v1.15.0
+## ✨ Destaques da Versão v1.16.0
 
-- **Fatura do Cartão Empresarial Baixada pelo Extrato**: O XLS da fatura do cartão Sicredi entra no lote; cada compra é casada com uma provisão da Contas a Pagar e a fatura é baixada em lote agrupado, com o XLS anexado. Compra paga com desconto é reconhecida, e a fatura não baixada vira alerta com cada compra sem provisão.
-- **Extratos em PDF do Sicredi**: Conta corrente e aplicação/poupança em PDF entram no lote como os `.ofx` e `.xls`.
-- **Arquivos Renomeados na Origem**: Extratos e faturas do cartão ganham nome com conta SIGA, banco, conta e período.
-- **Provisões Vencidas sem Baixa**: Relatório por localidade dos últimos 4 meses no painel e na aba `Provisões Vencidas` do Excel.
-- **Faturas do Site da Energisa**: O botão `Importar PDFs do site`, na aba Energia, traz as faturas que não chegam por e-mail; débitos de energia sem provisão no SIGA aparecem no painel do extrato.
-- **Prova Real Mais Inteligente**: Casa pela soma do dia, pagamentos fracionados pelo favorecido e depósitos compensados após feriado pelo comprovante; PIX das casas de oração ficam à parte na DR; prováveis duplicidades aparecem como "Excluir no SIGA".
-- **Mais Rápido**: O extrato do SIGA é lido no máximo 2 vezes por conta (eram até 7), sem pausas fixas; o tempo de cada etapa vai para o log e a aba `Tempos por Etapa`.
-- **Correções**: Contas a Pagar (adiantamentos, siglas e nomes cortados), provisão de energia sem duplicidade e com a data certa, checagem de ofertas já importadas, notificações do SIGA que bloqueavam rotinas, localidades com nomes diferentes e acentos do OFX.
+- **O que Fazer**: Nova aba no Excel com a lista única do que ficou para a tesouraria, com conta, data, valor e motivo.
+- **Itens sem Par e Pares Prováveis**: O que explica a diferença de cada conta, item por item, e os lançamentos que parecem ser o mesmo movimento do banco.
+- **Transferências Repetidas**: O pedido de exclusão mostra a origem e o destino de cada lançamento e aponta o que não bate com o banco.
+- **Tempos do Robô sem a Sua Espera**: O tempo parado na janela de revisão aparece à parte.
+- **Correções**: Nota lançada depois do pagamento vira pendência em vez de recusa do SIGA, aviso do SIGA ao gravar fica no log, Contas a Pagar é relida se vier vazia e fornecedor com sigla na frente casa com a provisão.
 
 O detalhe completo está em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 

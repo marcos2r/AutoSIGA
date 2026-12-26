@@ -6,6 +6,7 @@ import pytest
 from bot_falso import PaginaGravadora, criar_bot
 
 import bot.baixa_provisoes as bp
+import bot.grade_contas_pagar as grade
 from controllers.baixa_energia import (
     APROVADA_SEM_BAIXA,
     APROVADO,
@@ -72,8 +73,8 @@ class PaginaBaixa(PaginaGravadora):
             bp._JS_LER_CONTAS_TES: lambda: CONTAS,
             bp._JS_VALOR_HISTORICO: lambda: "21",
             bp._JS_LER_PAGAMENTOS: lambda: {"linhas": self.pagamentos, "restante": self.restante},
-            bp._JS_FILTRAR_VENCIMENTO: lambda: True,
-            bp._JS_LER_PROVISOES: lambda: [_linha("018000001", self.status_final, GUID)],
+            grade._JS_FILTRAR: lambda: True,
+            grade._JS_LER_PROVISOES: lambda: [_linha("018000001", self.status_final, GUID)],
         }
         if script == bp._JS_ESCOLHER:
             self.escolhas.append(tuple(arg))
@@ -300,6 +301,17 @@ def test_etapa_com_previa_autorizada_baixa_e_lista_a_pendencia(monkeypatch):
     assert reg.lidas == [("22/06/2026", "05/09/2026")] * 2
 
 
+def test_fatura_lancada_depois_do_debito_vira_pendencia_sem_aprovar(monkeypatch):
+    bot, reg = _bot_lote(monkeypatch, autorizar=True)
+    monkeypatch.setattr(bot, "_lancadas_depois_do_pagamento", lambda page, pagamentos: {GUID.upper()})
+    pagina = PaginaBaixa()
+
+    resultados, _ = bot._etapa_baixas_energia(pagina, _extrato([DEBITO]), "10123")
+
+    assert "Data de Lançamento posterior ao débito" in resultados[0].detalhe
+    assert reg.previas == [] and pagina.visitas == [] and reg.gravacoes == 0
+
+
 def test_etapa_com_previa_recusada_nao_grava(monkeypatch):
     bot, reg = _bot_lote(monkeypatch, autorizar=False)
     pagina = PaginaBaixa()
@@ -352,7 +364,7 @@ def test_baixa_recusada_fecha_o_aviso_antes_de_reler_o_status(monkeypatch):
     bot._executar_baixas(pagina, [_decisao()], "10123", PERIODO)
 
     # O "Formulário Incompleto" cobriria a barra de rotinas usada para reler a TES01501
-    assert pagina.scripts.index(bp._JS_FECHAR_MODAIS) < pagina.scripts.index(bp._JS_FILTRAR_VENCIMENTO)
+    assert pagina.scripts.index(bp._JS_FECHAR_MODAIS) < pagina.scripts.index(grade._JS_FILTRAR)
 
 
 def test_falha_ao_reler_o_status_nao_derruba_o_lote(monkeypatch):
@@ -407,18 +419,29 @@ def test_data_e_digitada_como_uma_pessoa(monkeypatch):
     assert pagina.teclas[:3] == ["Backspace", "26082026", "Tab"]
 
 
-@pytest.mark.parametrize("gravados", [
-    [["01/10/2026", "224,25", "0,00"]],    # o SIGA gravou o vencimento (visto em 24/10/2026)
-    [],                                    # nada em Pagamentos Parciais
-])
-def test_data_gravada_diferente_vira_pendencia_para_estornar(monkeypatch, gravados):
+def test_data_gravada_diferente_vira_pendencia_para_estornar(monkeypatch):
     bot, reg = _bot(monkeypatch)
-    pagina = PaginaBaixa(gravados=gravados)
+    pagina = PaginaBaixa(gravados=[["01/10/2026", "224,25", "0,00"]])  # o SIGA gravou o vencimento (visto em 24/10/2026)
 
     resultados = _executar(bot, pagina, [_decisao(APROVADO)], "10123", PERIODO)
 
     assert reg.gravacoes == 1  # gravou, mas não é dada como baixada
     assert resultados[0].situacao == FALHOU and "estorne no SIGA" in resultados[0].detalhe
+
+
+@pytest.mark.parametrize("aviso, esperado", [
+    ("Anexo inválido", "o SIGA não gravou a baixa da provisão 018000001: Anexo inválido"),
+    ("Informações armazenadas com sucesso!", "o SIGA não gravou a baixa da provisão 018000001"),
+    ("", "o SIGA não gravou a baixa da provisão 018000001"),
+])
+def test_baixa_nao_gravada_traz_o_aviso_do_siga_e_nao_pede_estorno(monkeypatch, aviso, esperado):
+    bot, _ = _bot(monkeypatch)
+    monkeypatch.setattr(bot, "_confirmar_gravacao", lambda page, timeout_ms: aviso)
+
+    resultados = _executar(bot, PaginaBaixa(gravados=[]), [_decisao(APROVADO)], "10123", PERIODO)
+
+    assert resultados[0].situacao == FALHOU
+    assert resultados[0].detalhe.split(";")[0] == esperado and "estorne" not in resultados[0].detalhe
 
 
 def test_opcao_indisponivel_lista_as_opcoes_da_tela(monkeypatch):

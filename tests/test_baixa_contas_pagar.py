@@ -62,6 +62,10 @@ def test_le_boletos_e_pix_com_documento_e_nome_e_ignora_o_resto():
     ("TIJOLAR COMERCIO DE MATERIAI", "TIJOLAR COMERCIO DE MATERIAIS P/ CONSTRUCAO LTDA", True),  # nome cortado
     ("TIJOLAR COMERCIO DE MATERIAI", "PEDRAL COMERCIO DE MATERIAIS P/ CONSTRUCAO LTDA", False),
     ("E C O LIMPA AMBIENTAL LTDA", "ECOAR LIMPA AMBIENTAL LTDA", False),
+    ("MODELO TECNOLOGIA INSTRUMENTOS EQUIP DE DOSAGE",                       # sigla na frente só no SIGA
+     "XYZ - MODELO TECNOLOGIA INSTRUMENTOS EQUIPAMENTOS DE DOSAGEM LTDA - EPP", True),
+    ("MODELO TRANSPORTES", "XYZ - MODELO TECNOLOGIA INSTRUMENTOS LTDA", False),
+    ("AURORA", "ABC - AURORA LTDA", False),                                    # uma palavra só não basta
     ("ADEMIR DO AMARAL GOES", "REFRIGERACAO AMARAL LTDA", False),
     ("FERRAGENS AURORA LTDA", "FERRAGENS BOREAL LTDA", False),
 ])
@@ -269,9 +273,9 @@ def test_varios_vencimentos_somando_o_pagamento_todos_pagos_da_ja_baixada():
 
 
 def test_grade_e_scripts_do_bot_leem_a_coluna_origem():
-    import bot.baixa_provisoes as bp
+    import bot.grade_contas_pagar as grade
 
-    assert "tds[7].innerText.trim()" in bp._JS_LER_PROVISOES
-    assert "t[7].innerText.trim()" in bp._JS_MOSTRAR_TODAS
+    assert "tds[7].innerText.trim()" in grade._JS_LER_PROVISOES
+    assert "t[7].innerText.trim()" in grade._JS_MOSTRAR_TODAS
     [parcela] = parcelas_da_grade([_linha("09/11/2026", "280,63", "Pago", numero="873855", origem="ADIANT...")])
     assert parcela.origem == "ADIANT..."

@@ -29,7 +29,7 @@ LINHAS = {
     7: "Créditos contabilizados que não constam do extrato",
     8: "Créditos no extrato não contabilizados",
     9: "Saldo conta corrente (SIGA)",
-    10: "Diferença sem explicação (zero = conciliado)",
+    10: "Diferença sem explicação (zero = toda explicada pelas linhas 2 a 8)",
 }
 
 
@@ -64,7 +64,16 @@ class Conciliacao:
 
     @property
     def conciliado(self) -> bool:
-        return self.sem_explicacao == 0.0
+        """Sem diferença e sem item a regularizar: explicar a diferença não é resolvê-la."""
+        return self.sem_explicacao == 0.0 and not any(self.itens.values())
+
+    @property
+    def situacao(self) -> str:
+        """Frase do fim do bloco."""
+        if self.sem_explicacao:
+            return "NÃO conciliado: confira o saldo inicial e itens fora do período"
+        pendentes = sum(len(lista) for lista in self.itens.values())
+        return f"Diferença explicada, com {pendentes} item(ns) a regularizar" if pendentes else "Conciliado"
 
 
 def linha_da_sobra(s: MovimentoSiga) -> int:
@@ -126,7 +135,6 @@ def escrever_aba(wb, conciliacoes: list[Conciliacao], cor_header, fonte_header, 
                 ws.cell(row=linha, column=4).number_format = moeda
                 ws.cell(row=linha, column=5).number_format = moeda
                 linha += 1
-        situacao = "Conciliado" if c.conciliado else "NÃO conciliado: confira o saldo inicial e itens fora do período"
-        ws.cell(row=linha, column=1, value=situacao).font = Font(bold=True)
+        ws.cell(row=linha, column=1, value=c.situacao).font = Font(bold=True)
         linha += 2
     return ws

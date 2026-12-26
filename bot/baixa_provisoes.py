@@ -12,6 +12,8 @@ from urllib.parse import urljoin
 
 from bot.descoberta_contas import _JS_LER_CONTAS_TES
 from bot.extratos import MesFechadoError
+from bot.grade_contas_pagar import GradeContasPagarMixin
+from bot.siga_helpers import gravou_com_sucesso
 from controllers.baixa_energia import (
     APROVADA_SEM_BAIXA,
     APROVADO,
@@ -20,6 +22,7 @@ from controllers.baixa_energia import (
     FALHOU,
     PAGO,
     ResultadoBaixa,
+    barrar_lancadas_depois,
     decidir_baixas,
     guid_valido,
     ler_debitos,
@@ -38,76 +41,6 @@ from models.indice_faturas_energia import montar_indice
 FORMA_DEBITO_AUTOMATICO = "9"
 HISTORICO_NF = "021"
 COMPLEMENTO_BAIXA = "Débito automático"
-
-# Linhas da grade #grid1 da TES01501, inclusive as das outras páginas do DataTable. O SIGA usa o
-# DataTables 1.9 (sem `isDataTable`/`DataTable()`): `fnGetNodes` é a API antiga, que vale nas duas versões.
-_JS_LER_PROVISOES = '''() => {
-    const $ = window.jQuery;
-    const grade = document.querySelector('#grid1');
-    let linhas = [];
-    try {
-        if ($ && grade && $.fn.dataTable && $(grade).hasClass('dataTable')) {
-            linhas = Array.from($(grade).dataTable().fnGetNodes());
-        }
-    } catch (e) { linhas = []; }
-    if (!linhas.length) linhas = Array.from(document.querySelectorAll('#grid1 tbody tr'));
-    return linhas.map(tr => {
-        const tds = tr.querySelectorAll('td');
-        if (tds.length < 12) return null;
-        const ref = tr.querySelector('a[data-codigo]');
-        const link = Array.from(tr.querySelectorAll('a')).find(a => /codigo=/i.test(a.getAttribute('href') || ''));
-        let guid = ref ? ref.getAttribute('data-codigo') : '';
-        if (!guid && link) guid = (link.getAttribute('href').split('codigo=')[1] || '').split('&')[0];
-        return {vencimento: tds[2].innerText.trim(), numero: tds[4].innerText.trim(),
-                fornecedor: tds[5].innerText.trim(), origem: tds[7].innerText.trim(), valor: tds[8].innerText.trim(),
-                pago: tds[9].innerText.trim(), status: tds[11].innerText.trim(), guid: guid};
-    }).filter(Boolean);
-}'''
-
-# A grade da TES01501 é paginada no servidor (100 por página): lê página por página
-# sem aumentar _iDisplayLength (pedir 1000 de vez causa erro DataTableResult2 no SIGA).
-_JS_MOSTRAR_TODAS = '''async () => {
-    const $ = window.jQuery, grade = document.querySelector('#grid1');
-    if (!$ || !grade || !$.fn.dataTable || !$(grade).hasClass('dataTable')) return null;
-    const tabela = $(grade).dataTable(), ajustes = tabela.fnSettings(), total = ajustes.fnRecordsDisplay();
-    if (total <= tabela.fnGetNodes().length) return {lidas: tabela.fnGetNodes().length, total};
-    const ler = () => Array.from(document.querySelectorAll('#grid1 tbody tr')).map(tr => {
-        const t = tr.querySelectorAll('td'), a = tr.querySelector('a[data-codigo], a[href*="codigo="]');
-        if (t.length < 12) return null;
-        const g = a ? (a.getAttribute('data-codigo') || (a.getAttribute('href').split('codigo=')[1] || '').split('&')[0]) : '';
-        return {vencimento: t[2].innerText.trim(), numero: t[4].innerText.trim(), fornecedor: t[5].innerText.trim(), origem: t[7].innerText.trim(),
-                valor: t[8].innerText.trim(), pago: t[9].innerText.trim(), status: t[11].innerText.trim(), guid: g};
-    }).filter(Boolean);
-    const todas = ler(), paginas = Math.ceil(total / Math.max(ajustes._iDisplayLength || 100, 1));
-    for (let p = 1; p < paginas && !document.querySelector('.bootbox.modal.in'); p++) {
-        const antes = ajustes._iDisplayStart;
-        tabela.fnPageChange('next');
-        for (let i = 0; i < 75 && (ajustes.bDrawing || ajustes._iDisplayStart === antes); i++) {
-            await new Promise(r => setTimeout(r, 200));
-            if (document.querySelector('.bootbox.modal.in')) break;
-        }
-        if (document.querySelector('.bootbox.modal.in')) break;
-        todas.push(...ler());
-    }
-    return {lidas: todas.length, total, linhas: todas};
-}'''
-
-# Filtro por vencimento na TES01501 e envio do formulário (o botão pode estar num modal fechado)
-_JS_FILTRAR_VENCIMENTO = '''([inicio, fim]) => {
-    const tipo = document.getElementById('f_tipodata');
-    if (tipo) {
-        const opt = Array.from(tipo.options).find(o => /vcto|venc/i.test(o.text));
-        if (opt) tipo.value = opt.value;
-    }
-    for (const [id, valor] of [['f_data1', inicio], ['f_data2', fim]]) {
-        const campo = document.getElementById(id);
-        if (campo) { campo.value = valor; if (window.jQuery) window.jQuery(campo).trigger('change'); }
-    }
-    const botao = document.querySelector('form#f_main button[type="submit"]');
-    if (!botao) return false;
-    botao.click();
-    return true;
-}'''
 
 # Cabeçalho da TES01508/TES01506, para conferir a fatura antes de gravar
 _JS_LER_CABECALHO = '''() => ({
@@ -184,15 +117,11 @@ _ESPERA_CONTAS_S = 10
 _ESPERA_MODAL_S = 5
 
 
-class GradeIncompletaError(Exception):
-    """A Contas a Pagar não mostrou todas as linhas; decidir com ela poderia duplicar um lançamento."""
-
-
 class BaixaNaoConferidaError(Exception):
     """A tela do SIGA não mostra o que se esperava; a fatura fica sem gravar."""
 
 
-class BaixaProvisoesMixin:
+class BaixaProvisoesMixin(GradeContasPagarMixin):
     """Lê, aprova e baixa provisões de energia, conferindo cada passo."""
 
     def _ler_provisoes_energisa(self, page, periodo):
@@ -207,28 +136,6 @@ class BaixaProvisoesMixin:
         """
         self.update_status("Lendo as faturas de energia na Contas a Pagar...", "#428BCA")
         return provisoes_da_grade(self._ler_contas_a_pagar(page, periodo))
-
-    def _ler_contas_a_pagar(self, page, periodo):
-        """Todas as linhas (texto) da grade da TES01501 com vencimento no período.
-
-        Raises:
-            GradeIncompletaError: A grade não trouxe todas as linhas.
-        """
-        self._executar_programa(page, "TES01501")
-        if page.evaluate(_JS_FILTRAR_VENCIMENTO, list(periodo)):
-            page.wait_for_load_state("domcontentloaded")
-            time.sleep(2)
-            self.esperar_loading(page)
-        if self.fechar_modais_erro_siga(page):
-            raise GradeIncompletaError("o SIGA exibiu erro inesperado na Contas a Pagar")
-        contagem = page.evaluate(_JS_MOSTRAR_TODAS)
-        if self.fechar_modais_erro_siga(page):
-            raise GradeIncompletaError("o SIGA exibiu erro inesperado ao paginar a Contas a Pagar")
-        if contagem and contagem.get("lidas", 0) < contagem.get("total", 0):
-            raise GradeIncompletaError(f"a Contas a Pagar mostrou {contagem['lidas']} de {contagem['total']} linhas")
-        if isinstance(contagem, dict) and "linhas" in contagem:
-            return contagem["linhas"]
-        return page.evaluate(_JS_LER_PROVISOES)
 
     def _etapa_baixas_energia(self, page, dados, conta_codigo):
         """Baixa as faturas de energia debitadas num extrato de conta corrente, antes da conciliação.
@@ -263,6 +170,11 @@ class BaixaProvisoesMixin:
             return None, False
         decisoes = decidir_baixas(transacoes, self._indice_energia, provisoes)
         a_baixar = [d for d in decisoes if d.acao == BAIXAR]
+        if a_baixar:  # antes da prévia: o que o SIGA vai recusar não é aprovado nem pedido ao usuário
+            atrasadas = self._lancadas_depois_do_pagamento(
+                page, [(d.provisao.guid, d.debito.data) for d in a_baixar])
+            decisoes = [barrar_lancadas_depois(d, atrasadas) for d in decisoes]
+            a_baixar = [d for d in decisoes if d.acao == BAIXAR]
         if not a_baixar:
             return resultados_sem_execucao(decisoes), False
         previa = [{"data": d.debito.data, "valor": -d.debito.valor, "historico": resumo_decisao(d)[1][2:]}
@@ -396,8 +308,8 @@ class BaixaProvisoesMixin:
             raise BaixaNaoConferidaError(f"a data de pagamento na tela é {data_na_tela!r}, não {data}")
 
         page.locator(_SUBMIT_FORMULARIO).first.click()
-        self._depois_de_gravar(page)
-        self._conferir_data_gravada(page, provisao, data, valor)
+        aviso = self._depois_de_gravar(page)
+        self._conferir_data_gravada(page, provisao, data, valor, aviso)
 
     def _digitar_data(self, page, data):
         """Digita a data de pagamento e confere que ela ficou, sem aviso do SIGA."""
@@ -414,16 +326,20 @@ class BaixaProvisoesMixin:
         if data_na_tela != data:
             raise BaixaNaoConferidaError(f"a data de pagamento ficou {data_na_tela!r}, não {data}")
 
-    def _conferir_data_gravada(self, page, provisao, data, valor):
+    def _conferir_data_gravada(self, page, provisao, data, valor, aviso=""):
         """Reabre a parcela e confere a data registrada em Pagamentos Parciais.
 
-        A tela pode mostrar uma data e o SIGA gravar outra; só a parcela gravada prova.
+        A tela pode mostrar uma data e o SIGA gravar outra; só a parcela gravada prova. Sem
+        pagamento nenhum, o SIGA recusou a baixa: vai o `aviso` dele, e não há o que estornar.
         """
         self._abrir_parcela(page, "TES01506", provisao)
         gravados = page.evaluate(_JS_PAGAMENTOS_GRAVADOS) or []
         if not any(linha[0] == data and len(linha) > 1 and valor_br(linha[1]) == round(valor, 2)
                    for linha in gravados):
-            datas = ", ".join(linha[0] for linha in gravados) or "nenhuma"
+            if not gravados:
+                motivo = f": {aviso}" if aviso and not gravou_com_sucesso(aviso) else ""
+                raise BaixaNaoConferidaError(f"o SIGA não gravou a baixa da provisão {provisao.numero}{motivo}")
+            datas = ", ".join(linha[0] for linha in gravados)
             raise BaixaNaoConferidaError(f"baixa gravada em {datas}, não em {data}: estorne no SIGA")
 
     def _conferir_status(self, page, resultados, periodo):
@@ -491,10 +407,11 @@ class BaixaProvisoesMixin:
         raise BaixaNaoConferidaError("as contas de pagamento não carregaram")
 
     def _depois_de_gravar(self, page):
-        """Trata o aviso de mês fechado e fecha o "Informações armazenadas com sucesso"."""
+        """Trata o aviso de mês fechado, fecha o aviso da gravação e devolve o texto dele."""
         time.sleep(1)
         if self._mes_fechado_na_tela(page):
             raise MesFechadoError("baixa")
-        self._confirmar_gravacao(page, 15000)
+        aviso = self._confirmar_gravacao(page, 15000)
         if self._mes_fechado_na_tela(page):
             raise MesFechadoError("baixa")
+        return aviso or ""

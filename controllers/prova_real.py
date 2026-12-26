@@ -75,6 +75,9 @@ class Duplicidade:
 
     excluir: MovimentoSiga
     original: MovimentoSiga
+    # Caminho de cada transferência ("10123 → 10124"), preenchido no fim do lote; vazio no resto
+    rota_excluir: str = ""
+    rota_original: str = ""
 
 
 @dataclass
@@ -128,6 +131,9 @@ class ResultadoExtrato:
     avisos: list[str] = field(default_factory=list)
     # Sobras que repetem um lançamento já pareado: o robô só aponta, quem exclui é o usuário
     duplicidades: list[Duplicidade] = field(default_factory=list)
+    itens_banco: int = 0  # quantos movimentos o extrato tem, para o relatório
+    # A grade da TES01701 no fim do extrato: mostra de onde para onde foi cada transferência
+    movimentos_siga: list[MovimentoSiga] = field(default_factory=list)
 
 
 def valor_br(texto: Any) -> float | None:

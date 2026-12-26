@@ -4,6 +4,7 @@ import pytest
 from bot_falso import criar_bot
 
 import bot.baixa_provisoes as bp
+import bot.grade_contas_pagar as grade
 import bot.provisoes_energia as pe
 from controllers.baixa_energia import LANCADO, PAGO, ProvisaoSiga
 from controllers.provisao_energia import (
@@ -100,14 +101,14 @@ def test_grade_cortada_nao_vira_decisao(monkeypatch):
 
     class Pagina:
         def evaluate(self, script, arg=None):
-            if script == bp._JS_MOSTRAR_TODAS:
+            if script == grade._JS_MOSTRAR_TODAS:
                 return {"lidas": 100, "total": 156}
             return True
 
         def wait_for_load_state(self, estado):
             pass
 
-    with pytest.raises(bp.GradeIncompletaError):
+    with pytest.raises(grade.GradeIncompletaError):
         bot._ler_provisoes_energisa(Pagina(), ("01/09/2026", "30/11/2026"))
 
 
@@ -166,7 +167,7 @@ def test_etapa_sem_ler_a_contas_a_pagar_nao_lanca_nada(monkeypatch):
     bot, reg = _bot_etapa(monkeypatch)
 
     def falhar(page, periodo):
-        raise bp.GradeIncompletaError("a Contas a Pagar mostrou 100 de 156 linhas")
+        raise grade.GradeIncompletaError("a Contas a Pagar mostrou 100 de 156 linhas")
 
     monkeypatch.setattr(bot, "_ler_provisoes_energisa", falhar)
 
@@ -255,7 +256,7 @@ def test_modal_erro_siga_na_tes01501_fecha_e_falha_limpo(monkeypatch):
         def wait_for_load_state(self, estado):
             pass
 
-    with pytest.raises(bp.GradeIncompletaError, match="erro inesperado"):
+    with pytest.raises(grade.GradeIncompletaError, match="erro inesperado"):
         bot._ler_contas_a_pagar(Pagina(), ("01/11/2026", "30/11/2026"))
     assert fechados == ["ok"]
 
@@ -269,9 +270,9 @@ def test_grade_paginada_retorna_linhas_consolidadas(monkeypatch):
         def evaluate(self, script, arg=None):
             if script == bot._JS_FECHAR_MODAL_ERRO:
                 return []
-            if script == bp._JS_MOSTRAR_TODAS:
+            if script == grade._JS_MOSTRAR_TODAS:
                 return {"lidas": 2, "total": 2, "linhas": esperado}
-            if script == bp._JS_LER_PROVISOES:
+            if script == grade._JS_LER_PROVISOES:
                 raise AssertionError("não devia reler só a página atual quando já consolidou todas")
             return True
 

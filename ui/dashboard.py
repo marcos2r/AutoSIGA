@@ -9,8 +9,9 @@ import customtkinter as ctk
 
 from controllers.diferenca_extrato import cabecalho_extrato, contar_baixas_efetuadas, linhas_do_extrato
 from controllers.duracao import formatar_duracao
-from controllers.exportador import Exportador
 from controllers.prova_real import resumo_resultado
+from controllers.relatorio_lote import gerar as gerar_relatorio
+from controllers.relatorio_lote import nome_do_arquivo, transacoes_com_par
 from ui import tema
 
 _CORES = {"ok": tema.VERDE_TEXTO, "alerta": tema.VERMELHO_TEXTO, "neutro": tema.CINZA_TEXTO}
@@ -188,15 +189,14 @@ class DashboardMixin:
         # ROI Financeiro (Tarifa de R$ 30,00/hora de trabalho administrativo)
         roi_financeiro = (economia_segundos / 3600.0) * 30.0
 
-        # Taxa de Assertividade
+        # Faturas importadas (energia) ou movimentos do banco já lançados no SIGA (extratos)
         if tipo_lote == "energia":
             total_acao = injecoes + pendentes
             assertividade = (injecoes / total_acao) * 100.0 if total_acao > 0 else 100.0
         else:
-            if ofx_itens > 0:
-                assertividade = max(0.0, min(100.0, ((ofx_itens - pendentes) / ofx_itens) * 100.0))
-            else:
-                assertividade = 100.0
+            # Pela prova real, igual ao Excel: "pendentes" só conta o que o robô tentou lançar
+            com_par, conferidas = transacoes_com_par(telemetria.get("extratos"))
+            assertividade = com_par / conferidas * 100.0 if conferidas else None
 
         # Formatações brasileiras
         volume_fmt = f"R$ {volume_fin:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -251,7 +251,9 @@ class DashboardMixin:
             add_linha(frame_tabela, "Transações de extrato verificadas:", f"{ofx_itens}")
             add_linha(frame_tabela, "Lançamentos importados no SIGA:", f"{injecoes}")
             add_linha(frame_tabela, "Baixas de pagamento efetuadas:", f"{baixas_efetuadas}")
-        add_linha(frame_tabela, "Taxa de assertividade:", f"{assertividade:.1f}%", cor_valor=tema.VERDE_TEXTO if assertividade > 95 else tema.AMARELO_TEXTO, negrito=True)
+        add_linha(frame_tabela, "Taxa de assertividade:" if tipo_lote == "energia" else "Movimentos com par no SIGA:",
+                  "não conferido" if assertividade is None else f"{assertividade:.1f}%",
+                  cor_valor=tema.VERDE_TEXTO if (assertividade or 0) > 95 else tema.AMARELO_TEXTO, negrito=True)
 
         # Divisor
         div = ctk.CTkFrame(frame_tabela, height=1, fg_color=tema.CINZA_DIVISOR)
@@ -283,13 +285,13 @@ class DashboardMixin:
             filepath = filedialog.asksaveasfilename(
                 parent=janela,
                 defaultextension=".xlsx",
-                initialfile="RELATORIO_PRODUTIVIDADE_AUTOSIGA.xlsx",
-                title="Exportar Relatório de Produtividade",
+                initialfile=nome_do_arquivo(telemetria),
+                title="Exportar Relatório do Lote",
                 filetypes=[("Arquivos Excel", "*.xlsx"), ("Todos os Arquivos", "*.*")]
             )
             if filepath:
                 try:
-                    Exportador.gerar_excel_lote(telemetria, self.dados_processados_lote, filepath)
+                    gerar_relatorio(telemetria, filepath)
                     # Confirmação no próprio botão, sem outra janela por cima do painel
                     btn_excel.configure(text="Excel salvo")
                     self.atualizar_status(f"Relatório salvo em {filepath}", tema.VERDE_TEXTO)

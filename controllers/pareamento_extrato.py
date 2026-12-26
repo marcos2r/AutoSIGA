@@ -81,6 +81,11 @@ def _mesmo_comprovante(docs_a: list[str], docs_b: list[str]) -> bool:
     return False
 
 
+def mesmo_comprovante(mov_a: Any, mov_b: Any) -> bool:
+    """Os dois movimentos trazem o mesmo código de comprovante de depósito?"""
+    return _mesmo_comprovante(_docs_deposito(mov_a), _docs_deposito(mov_b))
+
+
 def _comprovantes_conflitam(mov_a: Any, mov_b: Any) -> bool:
     """Verdadeiro quando dois depósitos trazem códigos de comprovante diferentes."""
     if not (_eh_deposito(mov_a) and _eh_deposito(mov_b)):
@@ -192,7 +197,7 @@ def _palavras_parecidas(a: str, b: str) -> bool:
     return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
 
 
-def _textos_compativeis(texto_a: str, texto_b: str) -> bool:
+def textos_compativeis(texto_a: str, texto_b: str) -> bool:
     """Confirma se os dois movimentos identificam o mesmo favorecido/operação."""
     a, b = _palavras_chave(texto_a), _palavras_chave(texto_b)
     if not a or not b:
@@ -222,7 +227,7 @@ def casar_pela_soma_proxima(agrupados: list[Any], detalhados: list[Any]) -> tupl
             if (d.valor > 0) == (agr.valor > 0)
             and (dia_d := parse_data(d.data)) is not None
             and abs((dia_d - dia_agr).days) <= DIAS_TOLERANCIA
-            and _textos_compativeis(texto_agr, _texto_do_mov(d))
+            and textos_compativeis(texto_agr, _texto_do_mov(d))
         ]
         if not (2 <= len(candidatos) <= _MAX_CANDIDATOS_SOMA):
             restantes_agr.append(agr)

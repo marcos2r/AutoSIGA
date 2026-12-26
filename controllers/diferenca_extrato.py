@@ -88,10 +88,10 @@ def cabecalho_extrato(r: ResultadoExtrato, conta: ContaSiga | None = None) -> st
 def itens_da_diferenca(r: ResultadoExtrato) -> list[tuple[str, str, float | None, str, float]]:
     """Cada item sem par do extrato, para o Excel: (data, descrição, valor, origem, efeito na diferença).
 
-    Com o saldo divergente, entra a composição inteira (com o resto sem explicação); nos
-    outros casos, só os lançamentos do SIGA sem par, que merecem conferência mesmo assim.
+    Os itens entram também com o saldo conferindo (podem se compensar); o resto sem
+    explicação, só com o saldo divergente.
     """
-    if r.saldo.status != DIVERGE or r.sobras is None or r.faltas is None:
+    if r.sobras is None or r.faltas is None:
         return [(s.data, s.historico, s.valor, ORIGEM_SOBRA, s.valor) for s in r.sobras or []]
     c = compor_diferenca(r.saldo.diferenca, r.sobras, r.faltas, r.localidade)
     itens: list[tuple[str, str, float | None, str, float]] = [
@@ -99,7 +99,7 @@ def itens_da_diferenca(r: ResultadoExtrato) -> list[tuple[str, str, float | None
     itens += [(f.data, f.descricao, f.valor, ORIGEM_ENERGIA, -f.valor) for f in c.energia]
     itens += [(f.data, f.descricao, f.valor, ORIGEM_FALTA, -f.valor) for f in c.outros]
     itens += [(f.data, f.descricao, f.valor, ORIGEM_CASAS, -f.valor) for f in c.casas]
-    if c.sem_explicacao:
+    if c.sem_explicacao and r.saldo.status == DIVERGE:
         itens.append(("", "", None, ORIGEM_RESTO, c.sem_explicacao))
     return itens
 
@@ -153,7 +153,8 @@ def linhas_das_duplicidades(r: ResultadoExtrato) -> list[tuple[str, str]]:
     linhas = [("alerta", f"{_RECUO}🗑 Excluir no SIGA (provável duplicidade, confira antes): "
                          f"{len(r.duplicidades)} lançamento(s)")]
     linhas += [("alerta", f"{_RECUO * 2}{_lancto(d.excluir)}{d.excluir.data} · {d.excluir.historico or 'sem histórico'}"
-                          f" · {moeda(d.excluir.valor)} (repete o lançamento {_numero(d.original)}de {d.original.data})")
+                          f" · {moeda(d.excluir.valor)}{_rota(d.rota_excluir)} (repete o lançamento "
+                          f"{_numero(d.original)}de {d.original.data}{_rota(d.rota_original)})")
                for d in r.duplicidades]
     return linhas
 
@@ -166,6 +167,10 @@ def itens_para_excluir(r: ResultadoExtrato) -> list[tuple[str, str, str, float, 
 
 def _lancto(mov: MovimentoSiga) -> str:
     return f"lançto {mov.lote} · " if mov.lote else ""
+
+
+def _rota(rota: str) -> str:
+    return f" · {rota}" if rota else ""
 
 
 def _numero(mov: MovimentoSiga) -> str:

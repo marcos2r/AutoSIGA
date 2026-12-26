@@ -13,13 +13,13 @@ para a baixa em lote agrupada). Qualquer dúvida vira pendência explicada, nunc
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import combinations
 from typing import Any
 
 from controllers.baixa_energia import APROVADO, LANCADO, PAGO, guid_valido
-from controllers.prova_real import moeda, valor_br
+from controllers.prova_real import MovimentoBanco, moeda, valor_br
 
 BAIXAR = "baixar"
 JA_BAIXADA = "ja_baixada"
@@ -27,12 +27,15 @@ SEM_PROVISAO = "sem_provisao"
 EMPATE = "empate"
 VALOR_DIFERENTE = "valor_diferente"
 INTERMEDIARIO = "intermediario"
+LANCADA_DEPOIS = "lancada_depois"  # Data de Lançamento posterior ao pagamento: o SIGA recusa a baixa
 
 # Resultado da execução de uma decisão BAIXAR no SIGA (as outras guardam a própria ação)
 BAIXADA = "baixada"
 APROVADA_SEM_BAIXA = "aprovada_sem_baixa"
 FALHOU = "falhou"
 NAO_AUTORIZADA = "nao_autorizada"
+# Sem baixa pela Contas a Pagar, mas a prova real achou o lançamento do pagamento no SIGA
+JA_LANCADA = "ja_lancada"
 
 BOLETO = "boleto"
 PIX = "pix"
@@ -49,6 +52,7 @@ _RE_PAGAMENTO = re.compile(r"^(LIQUIDACAO BOLETO|PAGAMENTO PIX)\S*.*?\b(\d{14}|\
 # Quem recebe o boleto no lugar do fornecedor: o nome do banco não serve para achar a provisão
 _RE_INTERMEDIARIO = re.compile(r"SUPPLIER|FUNDO DE INVESTIMENTO|\bFIDC\b|DIREITOS CR", re.IGNORECASE)
 _RE_SIGLA_SEPARADA = re.compile(r"\b[A-Z](?:[\s.]+[A-Z]\b)+")
+_RE_SIGLA_NA_FRENTE = re.compile(r"^\s*[A-Za-z]{2,6}\s+-\s+(.+)$")
 # Palavras que não identificam o fornecedor (natureza jurídica, ramo, ligação)
 _PALAVRAS_VAZIAS = set(
     "LTDA EPP EIRELI CIA DOS DAS COMERCIO COML COMERCIAL IND INDUSTRIA MATERIAIS EQUIPAMENTOS "
@@ -154,8 +158,19 @@ def mesmo_fornecedor(nome_banco: str, fornecedor_siga: str) -> bool:
 
     Compara palavras: a primeira de cada lado tem de bater e, quando os dois têm duas ou
     mais, pelo menos duas. Abreviação conta ("DOUR" = "DOURADOS", "COML" é ignorada).
+    A sigla antes do nome ("XYZ - MODELO TECNOLOGIA ...") é ignorada se o resto bater.
     """
-    a, b = _palavras(nome_banco), _palavras(fornecedor_siga)
+    return any(_mesmas_palavras(_palavras(a), _palavras(b))
+               for a in _sem_sigla(nome_banco) for b in _sem_sigla(fornecedor_siga))
+
+
+def _sem_sigla(nome: str) -> list[str]:
+    """O nome e, se começa por "SIGLA - ", também o que vem depois (com duas palavras ou mais)."""
+    casa = _RE_SIGLA_NA_FRENTE.match(nome)
+    return [nome, casa.group(1)] if casa and len(_palavras(casa.group(1))) >= 2 else [nome]
+
+
+def _mesmas_palavras(a: list[str], b: list[str]) -> bool:
     if not a or not b or not _parecidas(a[0], b[0]):
         return False
     comuns = sum(1 for p in a if any(_parecidas(p, q) for q in b))
@@ -366,6 +381,23 @@ def motivo_aprovacao(decisao: DecisaoPagamento, conta_codigo: str) -> str:
             f"a {pg.nome} ({pg.documento}), no extrato da conta {conta_codigo}.")
 
 
+def barrar_lancadas_depois(d: DecisaoPagamento, atrasadas: set[str]) -> DecisaoPagamento:
+    """Troca BAIXAR por pendência se alguma parcela foi lançada no SIGA depois do pagamento.
+
+    Args:
+        d: Decisão de `decidir_pagamentos` ou `decidir_fatura`.
+        atrasadas: GUIDs (maiúsculas) lançados depois do pagamento.
+    """
+    notas = [p for p in d.parcelas if p.guid.upper() in atrasadas]
+    if d.acao != BAIXAR or not notas:
+        return d
+    return replace(d, acao=LANCADA_DEPOIS,
+                   motivo=f"{len(notas)} nota(s) com Data de Lançamento posterior ao pagamento; corrija no SIGA para "
+                          f"antes de {d.pagamento.data} e rode de novo",
+                   pendencias=tuple((f"vence {p.vencimento}", f"nota {p.numero} de {p.fornecedor}", p.valor,
+                                     "corrigir a Data de Lançamento") for p in notas))
+
+
 def resumo_decisao(d: DecisaoPagamento) -> tuple[str, str]:
     """Nível ("ok", "alerta" ou "neutro") e a frase da decisão, para a prévia e o painel."""
     base = f"{d.pagamento.data} · {moeda(d.pagamento.valor)} · {d.pagamento.nome} · "
@@ -384,6 +416,32 @@ def resultados_sem_execucao(decisoes: list[DecisaoPagamento],
     return [ResultadoPagamento(d, situacao_baixar if d.acao == BAIXAR else d.acao, d.motivo) for d in decisoes]
 
 
+def marcar_ja_lancados(resultados: list[ResultadoPagamento] | None,
+                       faltas: list[MovimentoBanco] | None) -> list[ResultadoPagamento] | None:
+    """Troca por JA_LANCADA o pagamento sem baixa que a prova real não listou como falta.
+
+    Quem lançou direto em Caixas e Bancos não usou a provisão: o robô não acha o que baixar,
+    mas a saída está no SIGA e não há o que fazer. As falhas de execução continuam como estão.
+
+    Args:
+        resultados: Pagamentos do extrato, depois da etapa de baixas.
+        faltas: Movimentos do banco sem lançamento no SIGA; None quando não foram apontados.
+    """
+    if not resultados or faltas is None:
+        return resultados
+    livres, saida = list(faltas), []
+    for r in resultados:
+        pg = r.decisao.pagamento
+        falta = next((f for f in livres if f.data == pg.data and abs(f.valor + pg.valor) <= TOLERANCIA
+                      and pg.documento in f.descricao), None)
+        if falta is not None:
+            livres.remove(falta)
+        elif r.situacao in (SEM_PROVISAO, EMPATE, VALOR_DIFERENTE, INTERMEDIARIO, LANCADA_DEPOIS):
+            r = replace(r, situacao=JA_LANCADA)
+        saida.append(r)
+    return saida
+
+
 def resumo_resultado(r: ResultadoPagamento) -> tuple[str, str]:
     """Nível e frase de um pagamento depois da execução, para o painel e o Excel."""
     d = r.decisao
@@ -397,6 +455,8 @@ def resumo_resultado(r: ResultadoPagamento) -> tuple[str, str]:
         return "alerta", f"⚠ {base}provisão {provisoes} não baixada: {r.detalhe}"
     if r.situacao == NAO_AUTORIZADA:
         return "neutro", f"— {base}provisão {provisoes}: baixa não autorizada por você"
+    if r.situacao == JA_LANCADA:
+        return "neutro", f"✔ {base}já tem lançamento no SIGA, fora da Contas a Pagar"
     return resumo_decisao(d)
 
 
@@ -409,12 +469,14 @@ def linhas_do_painel(resultados: list[ResultadoPagamento] | None) -> list[tuple[
     resultados = resultados or []
     # A fatura do cartão nunca entra só na contagem: não baixada, ela some do painel sem destaque
     contagem = {s: sum(1 for r in resultados if r.situacao == s and r.decisao.pagamento.tipo != CARTAO)
-                for s in (BAIXADA, JA_BAIXADA, SEM_PROVISAO)}
+                for s in (BAIXADA, JA_BAIXADA, SEM_PROVISAO, JA_LANCADA)}
     linhas = []
     if contagem[BAIXADA]:
         linhas.append(("ok", f"💳 {contagem[BAIXADA]} boleto(s)/PIX baixado(s) na Contas a Pagar"))
     if contagem[JA_BAIXADA]:
         linhas.append(("neutro", f"✔ {contagem[JA_BAIXADA]} boleto(s)/PIX já estavam baixados no SIGA"))
+    if contagem[JA_LANCADA]:
+        linhas.append(("neutro", f"✔ {contagem[JA_LANCADA]} boleto(s)/PIX já lançados no SIGA, fora da Contas a Pagar"))
     if contagem[SEM_PROVISAO]:
         linhas.append(("neutro", f"— {contagem[SEM_PROVISAO]} boleto(s)/PIX sem provisão na Contas a Pagar"))
     for r in resultados:
@@ -424,5 +486,5 @@ def linhas_do_painel(resultados: list[ResultadoPagamento] | None) -> list[tuple[
         # Fatura do cartão não baixada: o estabelecimento e o valor de cada compra que falta provisionar
         linhas += [("alerta", f"      • {data} · {estabelecimento} · {moeda(valor)}"
                               + ("" if motivo == "sem provisão" else f" ({motivo})"))
-                   for data, estabelecimento, valor, motivo in r.decisao.pendencias]
+                   for data, estabelecimento, valor, motivo in r.decisao.pendencias if r.situacao != JA_LANCADA]
     return linhas

@@ -12,7 +12,9 @@ import time
 from bot.conferencia_extrato import _LIMITE_TENTATIVAS
 from bot.descoberta_contas import _JS_LER_CONTAS_TES
 from bot.extratos import MesFechadoError
+from controllers.acoes_relatorio import repetidos_do_lote
 from controllers.avisos_extrato import avisos_do_extrato
+from controllers.baixa_contas_pagar import marcar_ja_lancados
 from controllers.catalogo_contas import escolher_opcao_conta
 from controllers.conciliador import Conciliador, fora_do_periodo
 from controllers.prova_real import (
@@ -23,7 +25,9 @@ from controllers.prova_real import (
     RECUSADO,
     ResultadoExtrato,
     duplicidades,
+    movimentos_do_banco,
     nao_conferido,
+    normalizar_linhas_siga,
 )
 
 # Lê a grade #grid1 da TES01701 (Data, Lançto, Documento, Histórico, Origem, Entrada, Saída, Saldo)
@@ -131,7 +135,8 @@ class FluxoExtratosMixin:
 
         cronometro.registrar_no_log()
         telemetria_lote["tempos"] = cronometro.resumo()
-        qtd_duplicidades = sum(len(r.duplicidades) for r in telemetria_lote.get("extratos", []))
+        # Uma transferência repetida aparece nas duas contas: conta uma vez só, como no Excel
+        qtd_duplicidades = len(repetidos_do_lote(telemetria_lote.get("extratos", [])))
         if qtd_duplicidades:
             self.update_status(f"🗑️ {qtd_duplicidades} provável(is) lançamento(s) em duplicidade no SIGA: veja "
                                "\"Excluir no SIGA\" no painel e no Excel e exclua lá, se confirmar.", "#D9534F")
@@ -325,9 +330,10 @@ class FluxoExtratosMixin:
         self.update_status(f"⏸️ Aguardando sua revisão de {len(pendentes)} {rotulo}...", "#F89406")
         self.callbacks["request_authorization"](list(pendentes), {"conta": conta_siga, "tipo": tipo,
                                                                   "localidade": self.localidade_selecionada})
-        while not self._evento_autorizacao.wait(1):
-            if not self.browser_aberto:
-                return False
+        with self._medir("Espera pela sua revisão", espera=True):
+            while not self._evento_autorizacao.wait(1):
+                if not self.browser_aberto:
+                    return False
         return self._autorizado
 
     def responder_autorizacao(self, autorizado):
@@ -342,7 +348,10 @@ class FluxoExtratosMixin:
             conta_id=str(dados.get("conta_id", "")), conta_siga=conta_siga or "",
             localidade=dados.get("localidade_selecionada", ""), tipo=dados.get("tipo_extrato", ""),
             situacao=situacao, lancados=lancados, pendentes=pendentes, sobras=sobras, baixas=baixas, faltas=faltas,
-            periodo=_periodo(dados), baixas_cp=dados.get("baixas_cp"), avisos=avisos_do_extrato(dados, faltas) + self.avisos_transferencias(conta_siga or "", dados.get("extrato_siga")),
+            periodo=_periodo(dados), baixas_cp=marcar_ja_lancados(dados.get("baixas_cp"), faltas),
+            itens_banco=len(movimentos_do_banco(dados) or dados.get("transacoes", [])),
+            movimentos_siga=normalizar_linhas_siga(dados.get("extrato_siga")),
+            avisos=avisos_do_extrato(dados, faltas) + self.avisos_transferencias(conta_siga or "", dados.get("extrato_siga")),
             duplicidades=duplicidades(sobras, dados.get("extrato_siga")) if sobras else [])
         if saldo is not None:
             resultado.saldo = saldo

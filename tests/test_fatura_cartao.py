@@ -119,13 +119,12 @@ def test_desconto_so_com_fornecedor_parecido_e_ate_10_por_cento():
     assert bc.decidir_fatura(DEBITO, fatura(), grande).acao == SEM_PROVISAO
 
 
-def test_fatura_nao_baixada_vira_alerta_no_painel_e_lista_as_compras_no_excel():
-    from types import SimpleNamespace
-
-    from openpyxl import Workbook
+def test_fatura_nao_baixada_vira_alerta_no_painel_e_lista_as_compras_no_excel(tmp_path):
+    from openpyxl import load_workbook
 
     from controllers.baixa_contas_pagar import ResultadoPagamento, linhas_do_painel
-    from controllers.exportador import Exportador
+    from controllers.prova_real import ResultadoExtrato
+    from controllers.relatorio_lote import gerar
 
     d = bc.decidir_fatura(DEBITO, fatura(), [parcela("101", "DELICATESSEN PANIFICADORA LTDA", 182.12)])
     linhas = linhas_do_painel([ResultadoPagamento(d, d.acao)])
@@ -133,10 +132,12 @@ def test_fatura_nao_baixada_vira_alerta_no_painel_e_lista_as_compras_no_excel():
     assert linhas[1][1].strip() == "• 19/09/2026 · PAIVINHA COMERCIO DE · R$ 990,00"
     assert linhas_do_painel([ResultadoPagamento(bc.decidir_fatura(DEBITO, None, []), SEM_PROVISAO)])[0][0] == "alerta"
 
-    extrato = SimpleNamespace(localidade="DR", conta_siga="10125", baixas_cp=[ResultadoPagamento(d, d.acao)])
-    ws = Exportador._aba_baixas_contas_pagar(Workbook(), [extrato], None, None, None)
+    extrato = ResultadoExtrato("1", "10125", "DR", "CORRENTE", "conciliado", baixas_cp=[ResultadoPagamento(d, d.acao)])
+    gerar({"extratos": [extrato]}, str(tmp_path / "lote.xlsx"))
+    ws = load_workbook(tmp_path / "lote.xlsx")["Baixas de Boletos e PIX"]
     linhas_excel = list(ws.iter_rows(min_row=2, values_only=True))
     assert len(linhas_excel) == 2
-    assert linhas_excel[1][2:5] == ("19/09/2026", 990.0, "PAIVINHA COMERCIO DE")
-    assert "sem provisão" in linhas_excel[1][7]
+    assert f"{linhas_excel[1][2]:%d/%m/%Y}" == "19/09/2026"
+    assert linhas_excel[1][3:5] == (990.0, "PAIVINHA COMERCIO DE")
+    assert "sem provisão" in linhas_excel[1][8]
 

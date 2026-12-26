@@ -6,16 +6,19 @@ from test_baixa_provisoes_bot import PaginaBaixa
 
 import bot.baixa_contas_pagar as bcp
 import bot.baixa_provisoes as bp
+import bot.grade_contas_pagar as grade
 from controllers.baixa_contas_pagar import (
     APROVADA_SEM_BAIXA,
     BAIXADA,
     BAIXAR,
     FALHOU,
     JA_BAIXADA,
+    LANCADA_DEPOIS,
     NAO_AUTORIZADA,
     DecisaoPagamento,
     PagamentoExtrato,
     ParcelaSiga,
+    linhas_do_painel,
 )
 from controllers.baixa_energia import APROVADO, LANCADO, PAGO
 
@@ -48,7 +51,7 @@ class PaginaLote(PaginaBaixa):
             bcp._JS_VALOR_HISTORICO: lambda: "21",
             bcp._JS_FECHAR_SELECT2: lambda: True,
             bcp._JS_DEFINIR_DATA: lambda: setattr(self, "data_lida", arg) or True,
-            bp._JS_LER_PROVISOES: lambda: [_linha("501", GUID_A, self.status_lote), _linha("502", GUID_B, self.status_lote)],
+            grade._JS_LER_PROVISOES: lambda: [_linha("501", GUID_A, self.status_lote), _linha("502", GUID_B, self.status_lote)],
         }
         if script in respostas:
             self.scripts.append(script)
@@ -196,12 +199,28 @@ def test_etapa_decide_com_a_grade_e_respeita_a_previa(monkeypatch):
     assert len(resultados[0].decisao.parcelas) == 2
 
 
+def test_provisao_lancada_depois_do_pagamento_vira_pendencia_sem_aprovar(monkeypatch):
+    bot, _ = _bot(monkeypatch)
+    bot.baixar_energia = True
+    linhas = [_linha("501", GUID_A, LANCADO, "100,00"), _linha("502", GUID_B, LANCADO, "200,00")]
+    monkeypatch.setattr(bot, "_ler_contas_a_pagar", lambda page, periodo: linhas)
+    monkeypatch.setattr(bot, "_lancadas_depois_do_pagamento", lambda page, pagamentos: {GUID_A})
+    monkeypatch.setattr(bot, "_pedir_autorizacao", lambda *a, **k: pytest.fail("não há o que autorizar"))
+
+    resultados, fechado = bot._etapa_baixas_contas_pagar(None, _extrato(), "10123")
+
+    assert [r.situacao for r in resultados] == [LANCADA_DEPOIS] and fechado is False
+    painel = [texto for _, texto in linhas_do_painel(resultados)]
+    assert "corrija no SIGA para antes de 26/10/2026" in painel[0]
+    assert len(painel) == 2 and "nota 501" in painel[1]  # só a nota com a data errada
+
+
 def test_falha_ao_ler_a_contas_a_pagar_nao_para_a_conciliacao(monkeypatch):
     bot, reg = _bot(monkeypatch)
     bot.baixar_energia = True
 
     def falhar(page, periodo):
-        raise bp.GradeIncompletaError("a Contas a Pagar mostrou 100 de 300 linhas")
+        raise grade.GradeIncompletaError("a Contas a Pagar mostrou 100 de 300 linhas")
 
     monkeypatch.setattr(bot, "_ler_contas_a_pagar", falhar)
 
@@ -233,7 +252,7 @@ def test_lote_aplica_desconto_de_um_centavo_quando_parcelas_passam_do_extrato(mo
 
     pagina = PaginaDesconto()
     conferidos = []
-    monkeypatch.setattr(bot, "_conferir_data_gravada", lambda p, parcela, d, v: conferidos.append((parcela.numero, v)))
+    monkeypatch.setattr(bot, "_conferir_data_gravada", lambda p, parcela, d, v, aviso: conferidos.append((parcela.numero, v)))
     bot._baixar_em_lote(pagina, decisao, "10123")
 
     assert pagina.desconto_aplicado == [GUID_A, 0.01]

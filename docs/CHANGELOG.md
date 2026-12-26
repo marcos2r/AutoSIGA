@@ -2,6 +2,25 @@
 
 Histórico das versões, da mais recente para a mais antiga. A versão atual é definida em `version.py`.
 
+## v1.16.0
+
+### Novidades
+
+- **Aba "O que Fazer" no Excel**: Lista única e em ordem do que ficou para a tesouraria: excluir lançamento repetido, conferir valor ou par provável, corrigir a conta, provisionar e baixar, lançar no SIGA. Cada linha traz conta, data, valor e motivo. Movimentos do mesmo tipo são agrupados, e os PIX das casas de oração aparecem como "aguardar o fechamento".
+- **Abas "Itens sem Par" e "Pares Prováveis"**: Mostram item por item o que explica a diferença de cada conta e os lançamentos que parecem ser o mesmo movimento do banco, com data, comprovante, valor ou conta diferente.
+- **Origem e Destino das Transferências Repetidas**: O pedido de exclusão mostra o caminho de cada lançamento (`10123 → 10124`), no painel e no Excel. Entre duas transferências iguais, a apontada para exclusão é a que sobra também na outra conta, e não a que bate com o banco.
+- **Espera do Usuário Separada nos Tempos**: O tempo parado na janela de revisão ou na de relacionar unidade consumidora vira a etapa `Espera pela sua revisão` e sai das etapas do robô.
+- **Relatório Mais Legível**: Datas como datas, filtros, larguras e alturas ajustadas, e nome do arquivo com o mês do lote e a hora em que foi gerado. "Movimentos com par no SIGA" substitui a taxa de assertividade.
+
+### Correções
+
+- **Nota Lançada Depois do Pagamento**: O SIGA recusa a baixa quando a Data de Lançamento da nota é posterior ao pagamento. O robô confere antes e deixa a baixa como pendência, com as notas a corrigir, sem aprovar nem tentar.
+- **Aviso do SIGA ao Gravar**: A recusa que vem numa janela com "Ok" passa a ser registrada no log com captura da tela, e o motivo aparece na mensagem.
+- **Contas a Pagar Lida Vazia**: A leitura espera a grade carregar e consulta de novo se vier vazia ou suspeita, em vez de concluir que não há provisão.
+- **Fornecedor com Sigla na Frente**: `XYZ - MODELO TECNOLOGIA...` casa com a provisão em nome da empresa.
+- **Pagamento Já Lançado no SIGA**: Não aparece mais como pendente quando a prova real encontrou o lançamento.
+- **Conciliação FOR.TES.02**: "Conciliado" só aparece quando não sobra nenhum item sem par.
+
 ## v1.15.0
 
 ### Novidades

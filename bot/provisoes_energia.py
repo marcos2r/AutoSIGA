@@ -111,9 +111,10 @@ class ProvisoesEnergiaMixin:
 
         self.callbacks["request_uc_mapping"](fatura, responder)
         # Em fatias, para terminar como "pular" se o AutoSIGA for fechado com a janela aberta
-        while not evento.wait(1):
-            if not self.browser_aberto:
-                return None
+        with self._medir("Espera pela sua revisão", espera=True):
+            while not evento.wait(1):
+                if not self.browser_aberto:
+                    return None
         return resposta[0]
 
     def _etapa_provisoes_energia(self, page):

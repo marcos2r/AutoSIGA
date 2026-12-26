@@ -27,6 +27,12 @@ def _normalizar(texto):
     return "".join(t_clean.lower().split())
 
 
+def gravou_com_sucesso(aviso):
+    """True se o aviso do SIGA é o de gravação feita ("Informações armazenadas com sucesso!")."""
+    texto = aviso.lower()
+    return "com sucesso" in texto and "não" not in texto.split()
+
+
 class HelpersMixin:
     """Utilitários de interação com a página do SIGA usados pelos fluxos do bot."""
 
@@ -234,6 +240,14 @@ class HelpersMixin:
         except Exception as e:
             logging.warning(f"Loading do SIGA não terminou em 15 s: {e}")
 
+    # Texto do aviso que tem o botão "Ok" (o bootbox fica por cima do formulário em modal)
+    _JS_LER_AVISO_GRAVACAO = '''() => {
+        const avisos = Array.from(document.querySelectorAll('.bootbox.modal.in'));
+        const ultimo = avisos[avisos.length - 1];
+        const corpo = ultimo && (ultimo.querySelector('.bootbox-body') || ultimo);
+        return corpo ? corpo.innerText.trim() : '';
+    }'''
+
     def _confirmar_gravacao(self, page, timeout_ms):
         """
         Fecha a modal "Ok" de gravação bem-sucedida e espera o SIGA liberar a tela.
@@ -245,21 +259,31 @@ class HelpersMixin:
         Args:
             page (Page): Página ativa no navegador.
             timeout_ms (int): Limite para a modal de sucesso aparecer, em milissegundos.
+
+        Returns:
+            str: Texto do aviso ("" se não apareceu). O "Ok" também fecha as recusas do SIGA:
+            aviso que não é de sucesso vai para o log, com a captura da tela antes de fechar.
         """
+        aviso = ""
         try:
             btn_sucesso = page.locator('.modal.in button:text-matches("Ok", "i")').first
             btn_sucesso.wait_for(state="visible", timeout=timeout_ms)
-            modal = page.locator('.modal.in').first
+            aviso = " ".join(str(page.evaluate(self._JS_LER_AVISO_GRAVACAO) or "").split())
+            if aviso and not gravou_com_sucesso(aviso):
+                logging.warning(f"[SIGA] Aviso ao gravar: {aviso[:500]}")
+                self._capturar_tela_e_log(page, "aviso_gravacao")
             for _ in range(2):
                 btn_sucesso.evaluate("el => el.click()")
                 try:
-                    modal.wait_for(state="hidden", timeout=3000)
+                    # O botão, não a modal: na recusa, o formulário em modal continua aberto por baixo
+                    btn_sucesso.wait_for(state="hidden", timeout=3000)
                     break
                 except Exception:
                     logging.debug("[Gravação] Modal de sucesso ainda aberta; clicando em Ok de novo.")
         except Exception as e:
             logging.debug(f"[Gravação] Modal de sucesso não tratada: {e}")
         self.esperar_loading(page)
+        return aviso[:500]
 
     def selecionar_select2(self, page, select_id, termo_busca, dropdown_is_ajax=True):
         """

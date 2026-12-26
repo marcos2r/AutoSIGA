@@ -53,7 +53,8 @@ def test_itens_explicam_a_diferenca_ao_centavo():
     assert c is not None
     assert [i.efeito for i in c.itens[3]] == [300.0]
     assert [i.efeito for i in c.itens[5]] == [45.0]
-    assert c.sem_explicacao == 0.0 and c.conciliado
+    assert c.sem_explicacao == 0.0 and not c.conciliado
+    assert c.situacao == "Diferença explicada, com 2 item(ns) a regularizar"
 
 
 def test_resto_sem_explicacao_aparece_na_linha_10():
@@ -78,5 +79,5 @@ def test_aba_do_excel_tem_as_10_linhas(tmp_path):
     textos = [str(ws.cell(row=i, column=1).value or "") for i in range(1, ws.max_row + 1)]
     for numero in range(1, 11):
         assert any(t.startswith(f"{numero} - ") for t in textos), numero
-    assert "Conciliado" in textos
+    assert "Diferença explicada, com 1 item(ns) a regularizar" in textos
     wb.save(tmp_path / "conciliacao.xlsx")

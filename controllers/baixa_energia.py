@@ -9,7 +9,7 @@ abster-se é melhor que errar.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -23,6 +23,7 @@ VALOR_DIFERENTE = "valor_diferente"
 EMPATE = "empate"
 SEM_PROVISAO = "sem_provisao"
 ESTORNADO = "estornado"
+LANCADA_DEPOIS = "lancada_depois"  # Data de Lançamento posterior ao débito: o SIGA recusa a baixa
 
 LANCADO = "Lançado"
 APROVADO = "Aprovado"
@@ -277,6 +278,15 @@ def decidir_baixas(transacoes: list[dict[str, Any]], indice: dict[str, list[Fatu
     debitos, decisoes = ler_debitos(transacoes)
     usadas: set[str] = set()
     return decisoes + [_decidir(d, indice, provisoes, usadas) for d in debitos]
+
+
+def barrar_lancadas_depois(d: Decisao, atrasadas: set[str]) -> Decisao:
+    """Troca BAIXAR por pendência se a fatura foi lançada no SIGA depois do débito (GUIDs em maiúsculas)."""
+    if d.acao != BAIXAR or not d.provisao or d.provisao.guid.upper() not in atrasadas:
+        return d
+    return replace(d, acao=LANCADA_DEPOIS,
+                   motivo=f"fatura {d.provisao.numero} com Data de Lançamento posterior ao débito; corrija no SIGA "
+                          f"para antes de {d.debito.data} e rode de novo")
 
 
 def resumo_decisao(d: Decisao) -> tuple[str, str]:

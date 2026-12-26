@@ -24,8 +24,10 @@ from controllers.baixa_contas_pagar import (
     BAIXAR,
     BOLETO,
     FALHOU,
+    LANCADA_DEPOIS,
     PIX,
     ResultadoPagamento,
+    barrar_lancadas_depois,
     decidir_pagamentos,
     ler_pagamentos,
     motivo_aprovacao,
@@ -166,6 +168,15 @@ class BaixaContasPagarMixin:
                 logging.info("  compra %s %s R$ %.2f: %s", data, estabelecimento, valor, motivo)
         decisoes += decisoes_cartao
         a_baixar = [d for d in decisoes if d.acao == BAIXAR]
+        if a_baixar:  # antes da prévia: o que o SIGA vai recusar não é aprovado nem pedido ao usuário
+            atrasadas = self._lancadas_depois_do_pagamento(
+                page, [(p.guid, d.pagamento.data) for d in a_baixar for p in d.parcelas])
+            decisoes = [barrar_lancadas_depois(d, atrasadas) for d in decisoes]
+            a_baixar = [d for d in decisoes if d.acao == BAIXAR]
+            for d in decisoes:
+                if d.acao == LANCADA_DEPOIS:
+                    logging.info("Baixa pendente [%s] %s: %s. Notas: %s", conta_codigo, resumo_decisao(d)[1][2:],
+                                 "nada foi aprovado", ", ".join(p[1] for p in d.pendencias))
         if not a_baixar:
             return resultados_sem_execucao(decisoes), False
         previa = [{"data": d.pagamento.data, "valor": -d.pagamento.valor, "historico": resumo_decisao(d)[1][2:]}
@@ -279,14 +290,14 @@ class BaixaContasPagarMixin:
         if not page.evaluate(_JS_FECHAR_SELECT2):
             raise BaixaNaoConferidaError("uma lista da baixa em lote ficou aberta sobre o Confirmar")
         page.locator(_SUBMIT_LOTE).first.click()
-        self._depois_de_gravar(page)
+        aviso = self._depois_de_gravar(page)
         for i, parcela in enumerate(decisao.parcelas):
             esperado = round(parcela.valor - desconto, 2) if i == 0 and desconto > 0 else parcela.valor
             try:
-                self._conferir_data_gravada(page, parcela, pg.data, esperado)
+                self._conferir_data_gravada(page, parcela, pg.data, esperado, aviso)
             except BaixaNaoConferidaError:
                 if i == 0 and desconto > 0:
-                    self._conferir_data_gravada(page, parcela, pg.data, parcela.valor)
+                    self._conferir_data_gravada(page, parcela, pg.data, parcela.valor, aviso)
                 else:
                     raise
 

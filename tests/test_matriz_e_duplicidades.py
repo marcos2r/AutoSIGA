@@ -1,10 +1,11 @@
 """Matriz do extrato em memória, prováveis duplicidades no SIGA e tempos por etapa."""
 
+from datetime import datetime
+
 import openpyxl
 
 from bot.cronometro import Cronometro
 from controllers.diferenca_extrato import linhas_do_extrato
-from controllers.exportador import Exportador
 from controllers.matriz_extrato import ORIGEM_PROJETADA, linha_projetada, projetar, tem_projecao
 from controllers.prova_real import (
     MovimentoSiga,
@@ -15,6 +16,7 @@ from controllers.prova_real import (
     parear,
     resumo_resultado,
 )
+from controllers.relatorio_lote import gerar
 
 
 def _linha(data, valor, historico="", lote=""):
@@ -101,12 +103,12 @@ def test_painel_pede_a_exclusao_com_o_numero_do_lancamento():
 def test_excel_tem_as_abas_excluir_no_siga_e_tempos(tmp_path):
     caminho = tmp_path / "lote.xlsx"
 
-    Exportador.gerar_excel_lote({"extratos": [_resultado_com_duplicidade()],
-                                 "tempos": [("Consulta da TES01701", 4, 40.0)]}, [], str(caminho))
+    gerar({"extratos": [_resultado_com_duplicidade()],
+                                 "tempos": [("Consulta da TES01701", 4, 40.0)]}, str(caminho))
 
     wb = openpyxl.load_workbook(caminho)
     excluir = list(wb["Excluir no SIGA"].iter_rows(values_only=True))
-    assert excluir[1] == ("DR - CENTRAL", "10130", "102", "05/05/2026", "APLICACAO", -200.0, "101", "05/05/2026")
+    assert excluir[1] == ("102", datetime(2026, 5, 5), "APLICACAO", 200.0, "101", datetime(2026, 5, 5), None, None, "10130", "DR - CENTRAL")
     assert list(wb["Tempos por Etapa"].iter_rows(values_only=True))[1] == ("Consulta da TES01701", 4, "40s", "10s")
 
 
@@ -114,7 +116,7 @@ def test_excel_sem_duplicidade_nem_tempos_nao_cria_as_abas(tmp_path):
     caminho = tmp_path / "lote.xlsx"
     r = ResultadoExtrato("1", "10130", "DR", "CORRENTE", "conciliado", saldo=conferir_saldo(1.0, 1.0), sobras=[])
 
-    Exportador.gerar_excel_lote({"extratos": [r]}, [], str(caminho))
+    gerar({"extratos": [r]}, str(caminho))
 
     nomes = openpyxl.load_workbook(caminho).sheetnames
     assert "Excluir no SIGA" not in nomes and "Tempos por Etapa" not in nomes
@@ -138,3 +140,15 @@ def test_cronometro_soma_por_etapa_mesmo_com_erro(monkeypatch):
         pass
 
     assert c.resumo() == [("Lançamentos", 1, 3.5), ("Consulta", 2, 3.0)]
+
+
+def test_espera_do_usuario_sai_das_etapas_que_a_contem(monkeypatch):
+    # Lote 0-100, baixa 10-90, espera 20-80
+    relogio = iter([0.0, 10.0, 20.0, 80.0, 90.0, 100.0])
+    monkeypatch.setattr("bot.cronometro.time.perf_counter", lambda: next(relogio))
+    c = Cronometro()
+
+    with c.medir("Lote"), c.medir("Baixa"), c.medir("Espera", espera=True):
+        pass
+
+    assert c.resumo() == [("Espera", 1, 60.0), ("Lote", 1, 40.0), ("Baixa", 1, 20.0)]

@@ -2,6 +2,19 @@
 
 Histórico das versões, da mais recente para a mais antiga. A versão atual é definida em `version.py`.
 
+## v1.17.0
+
+### Novidades
+
+- **Casa de Oração nas Ofertas por PIX**: Com o relatório "Movimentações PIX" do Sicredi selecionado junto dos extratos, o AutoSIGA acha a casa de cada oferta pelo identificador do QR Code (`BR100064` ou `IBQRBR100064`) e grava o código no quarto campo do TXT (`...;300,53;BR 10-0064`), tanto no arquivo gerado quanto na importação no SIGA. O cruzamento é por pagador, valor e dia de crédito, e PIX de fim de semana ou feriado é procurado no dia útil seguinte. A tela mostra quantas ofertas ficaram com a casa e avisa quando há dúvida, código fora do cadastro ou extrato faltando. Sem o relatório, o arquivo sai como antes.
+- **Relatório PIX Renomeado na Origem**: Ganha conta SIGA, banco, conta corrente e período, como os extratos.
+
+### Correções
+
+- **Erro do SIGA na Importação de Ofertas**: O texto e a imagem do aviso ficam no log e a mensagem aparece na tela, em vez de esperar 60 segundos sem dizer o motivo. A janela é fechada para a conta seguinte não travar.
+- **Casa com Cadastro Administrativo**: O SIGA recusa o arquivo inteiro quando há uma casa assim. O robô tira o código só dessas ofertas, reenvia e informa no resumo.
+- **Conta Curta no Nome dos OFX**: O extrato OFX do Sicredi é renomeado com a conta como no banco (`12345-6`), e não com os 16 dígitos do arquivo.
+
 ## v1.16.0
 
 ### Novidades

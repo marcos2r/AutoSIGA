@@ -10,6 +10,8 @@ FATURA = {"banco": "748", "conta_id": "58416-3", "vencimento": "13/10/2026", "ca
 
 def test_nome_do_extrato_tem_conta_siga_banco_cc_e_periodo():
     assert nome_extrato(EXTRATO, "10126") == "10126 - SICREDI CC 58416-3 - EXTRATO 01-10-2026 A 31-10-2026.ofx"
+    ofx = {**EXTRATO, "conta_id": "9030000000584163"}  # OFX do Sicredi: agência + zeros + CC
+    assert nome_extrato(ofx, "10126") == nome_extrato(EXTRATO, "10126")
     aplicacao = {**EXTRATO, "tipo_extrato": "APLICACAO", "produto": "Poupança Tradicional",
                  "caminho_arquivo": "x.xls"}
     assert nome_extrato(aplicacao, "10127") == ("10127 - SICREDI CC 58416-3 - APLICACAO POUPANCA TRADICIONAL "

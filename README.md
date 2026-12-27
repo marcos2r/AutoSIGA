@@ -1,17 +1,16 @@
-# AutoSIGA v1.16.0 🚀
+# AutoSIGA v1.17.0 🚀
 
 **AutoSIGA** é um motor avançado de RPA (Robotic Process Automation) construído em Python, voltado para a automatização e conciliação de tesourarias baseadas nas regras IT.TES.05. Ele cruza digitalmente extratos bancários brutos (`.OFX`) com o painel contábil administrativo SIGA (Sistema de Informação e Gestão), injetando dados, poupando centenas de horas humanas e reduzindo a taxa de erros a zero.
 
 ## 🎯 Por que o AutoSIGA existe?
 A conciliação bancária entre múltiplas jurisdições (como a de Administração/Conta Corrente e de Ponto de Pregação/Fundo de Aplicação) no SIGA era uma tarefa manual, exaustiva e suscetível à desorganização humana. O AutoSIGA atua como um robô que enxerga o sistema exatamente como você.
 
-## ✨ Destaques da Versão v1.16.0
+## ✨ Destaques da Versão v1.17.0
 
-- **O que Fazer**: Nova aba no Excel com a lista única do que ficou para a tesouraria, com conta, data, valor e motivo.
-- **Itens sem Par e Pares Prováveis**: O que explica a diferença de cada conta, item por item, e os lançamentos que parecem ser o mesmo movimento do banco.
-- **Transferências Repetidas**: O pedido de exclusão mostra a origem e o destino de cada lançamento e aponta o que não bate com o banco.
-- **Tempos do Robô sem a Sua Espera**: O tempo parado na janela de revisão aparece à parte.
-- **Correções**: Nota lançada depois do pagamento vira pendência em vez de recusa do SIGA, aviso do SIGA ao gravar fica no log, Contas a Pagar é relida se vier vazia e fornecedor com sigla na frente casa com a provisão.
+- **Casa de Oração nas Ofertas por PIX**: Selecione o relatório "Movimentações PIX" do Sicredi junto dos extratos e o arquivo de ofertas leva o código da casa identificada no QR Code. Sem o relatório, tudo segue como antes.
+- **Relatório PIX Renomeado**: Ganha conta, banco e período no nome, como os extratos; os OFX do Sicredi passam a usar a conta curta.
+- **Erro do SIGA Explicado**: Na importação de ofertas, a mensagem do SIGA aparece na tela e fica no log com a imagem.
+- **Casa Não Aceita pelo SIGA**: Casa com cadastro administrativo não derruba mais o arquivo: a oferta vai sem o código e aparece no resumo.
 
 O detalhe completo está em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 

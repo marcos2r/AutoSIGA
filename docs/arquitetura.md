@@ -40,6 +40,7 @@ Localizado em `/controllers`, contém a inteligência de processamento matemáti
 - **`matriz_extrato.py`**: A grade da TES01701 em memória durante um extrato: cada gravação do robô entra como linha projetada, no formato da grade, para as etapas seguintes decidirem sem reconsultar o SIGA. A releitura final substitui a matriz.
 - **`prova_real.duplicidades`**: Das sobras do SIGA, as que repetem um lançamento já pareado com o banco (mesmo valor, até 3 dias, histórico igual): viram o pedido "Excluir no SIGA" no painel e no Excel. Só aponta; nunca exclui.
 - **`relatorio_lote.py`**, **`acoes_relatorio.py`** e **`excel_estilo.py`**: O Excel do fim do lote. `acoes_relatorio` distribui cada item sem par em uma ação só (excluir repetido, par provável, provisionar, lançar, conferir), sem decidir nada no SIGA; `relatorio_lote` escreve as abas; `excel_estilo` cuida de datas, filtro, larguras e cores.
+- **`casas_pix.py`**: Com o relatório "Movimentações PIX" do Sicredi (`models/xls_relatorio_pix.py`) no lote, acha a casa de oração de cada oferta por PIX pelo pagador, valor e dia de crédito (fim de semana e feriado caem no dia útil seguinte). Sem o relatório, não faz nada.
 - **`exportador.py`**: Expurga palavras-chave (ex: "RESG.") e converte uma lista de transações em um arquivo `.txt` formatado em padrão ASP Brasileiro (separador por ponto e vírgula).
 
 ### 3. Bot (Automação / Headless)

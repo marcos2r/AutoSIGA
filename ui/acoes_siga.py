@@ -8,8 +8,15 @@ import time
 from tkinter import messagebox
 
 from bot.siga_bot import SigaBot
+from controllers.casas_pix import extrato_do_relatorio
 from controllers.localidades_siga import padronizar_nomes_do_lote, sincronizar_localidades
-from controllers.nome_extrato import conta_siga_da_fatura, nome_extrato, nome_fatura_cartao, renomear
+from controllers.nome_extrato import (
+    conta_siga_da_fatura,
+    nome_extrato,
+    nome_fatura_cartao,
+    nome_relatorio_pix,
+    renomear,
+)
 from controllers.prova_real import moeda
 from controllers.tarifas import RegraTarifa
 from models.faturas_pendentes import FaturasPendentes
@@ -129,7 +136,7 @@ class AcoesSigaMixin:
         return lote_valido
 
     def _renomear_arquivos_do_lote(self, lote_valido):
-        """Renomeia na origem os extratos e as faturas do cartão com a conta do SIGA, a CC e o período.
+        """Renomeia na origem os extratos, as faturas do cartão e os relatórios PIX com a conta do SIGA, a CC e o período.
 
         O banco baixa os arquivos com nomes genéricos; o novo nome volta para o card e para a
         fatura, para o anexo da baixa do cartão sair com ele.
@@ -143,6 +150,11 @@ class AcoesSigaMixin:
             nome = nome_fatura_cartao(fatura, conta_siga_da_fatura(fatura, lote_valido))
             # Fatura aberta no Excel não renomeia: o anexo sai de uma cópia com o nome novo
             fatura["caminho_arquivo"] = renomear(fatura.get("caminho_arquivo", ""), nome, copiar_se_falhar=True)
+        for relatorio in getattr(self, "relatorios_pix", []):
+            extrato = extrato_do_relatorio(relatorio, lote_valido)
+            if extrato is not None:  # sem o extrato não há a conta completa: fica o nome do banco
+                relatorio["caminho_arquivo"] = renomear(relatorio.get("caminho_arquivo", ""),
+                                                        nome_relatorio_pix(relatorio, extrato))
 
     def iniciar_importacao_ofertas(self, event=None):
         """Importa no SIGA (TES05602) o TXT de ofertas de cada conta corrente do lote."""

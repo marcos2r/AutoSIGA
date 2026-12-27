@@ -16,6 +16,7 @@ import xlrd
 
 from models.xls_conta_corrente import eh_conta_corrente, ler_conta_corrente
 from models.xls_fatura_cartao import eh_fatura_cartao, ler_fatura_cartao
+from models.xls_relatorio_pix import eh_relatorio_pix, ler_relatorio_pix
 from models.xls_sicoob import abrir_workbook, eh_planilha_sicoob, ler_planilha_sicoob
 
 # Número de conta Sicredi (ex.: "12345-6"), usado quando o rótulo da conta não é achado
@@ -111,6 +112,8 @@ class XlsReader:
         sheet = workbook.sheet_by_index(0)
         if sheet.nrows < 5:
             raise ValueError("A planilha carregada contém poucas linhas para ser um extrato Sicredi válido.")
+        if eh_relatorio_pix(sheet):
+            return ler_relatorio_pix(sheet)  # não é extrato: tipo_extrato RELATORIO_PIX
         if eh_planilha_sicoob(sheet):
             return ler_planilha_sicoob(sheet, caminho)
         if eh_fatura_cartao(sheet):

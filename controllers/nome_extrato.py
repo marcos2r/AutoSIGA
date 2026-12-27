@@ -8,6 +8,7 @@ fatura do cartão vai anexada à baixa das compras. Ex.:
     "10126 - SICREDI CC 58416-3 - EXTRATO 01-10-2026 A 31-10-2026.ofx"
     "10127 - SICREDI CC 58416-3 - APLICACAO POUPANCA 01-10-2026 A 31-10-2026.xls"
     "10126 - SICREDI CC 58416-3 - CARTAO 0119 - FATURA 13-10-2026.xls"
+    "10126 - SICREDI CC 58416-3 - MOVIMENTACOES PIX 01-10-2026 A 31-10-2026.xlsx"
 """
 
 from __future__ import annotations
@@ -28,16 +29,33 @@ def _data(texto: Any) -> str:
     return _limpar(str(texto or "").replace("/", "-"))
 
 
+def _cc_curta(conta_id: Any) -> str:
+    """A CC do Sicredi como no banco: o OFX traz agência + zeros + CC ("9030000000123456" vira "12345-6")."""
+    digitos = "".join(ch for ch in str(conta_id or "") if ch.isdigit())
+    if len(digitos) != 16:
+        return str(conta_id or "")
+    cc = digitos[4:].lstrip("0")
+    return f"{cc[:-1]}-{cc[-1:]}"
+
+
 def _conta(dados: dict[str, Any], conta_siga: str) -> list[str]:
     """As partes que identificam a conta: código no SIGA e banco + conta corrente."""
     banco = BANCOS.get(so_digitos(dados.get("banco")), "")
-    conta_banco = _limpar(dados.get("conta_id", ""))
+    conta_id = dados.get("conta_id", "")
+    conta_banco = _limpar(_cc_curta(conta_id) if banco == "SICREDI" else conta_id)
     cc = " ".join(p for p in (banco, f"CC {conta_banco}" if conta_banco else "") if p)
     return [p for p in (_limpar(conta_siga), cc) if p]
 
 
 def _extensao(dados: dict[str, Any], padrao: str) -> str:
     return os.path.splitext(str(dados.get("caminho_arquivo", "")))[1].lower() or padrao
+
+
+def _com_periodo(tipo: str, dados: dict[str, Any]) -> str:
+    """O tipo do arquivo seguido do período ("EXTRATO 01-10-2026 A 31-10-2026")."""
+    ini, fim = _data(dados.get("data_inicial")), _data(dados.get("data_final"))
+    periodo = f"{ini} A {fim}" if ini and fim and ini != fim else ini or fim
+    return " ".join(p for p in (tipo, periodo) if p)
 
 
 def nome_extrato(dados: dict[str, Any], conta_siga: str) -> str:
@@ -50,9 +68,18 @@ def nome_extrato(dados: dict[str, Any], conta_siga: str) -> str:
     tipo = "APLICACAO" if dados.get("tipo_extrato") == "APLICACAO" else "EXTRATO"
     if tipo == "APLICACAO" and dados.get("produto"):
         tipo = f"{tipo} {_limpar(dados['produto'])}"
-    ini, fim = _data(dados.get("data_inicial")), _data(dados.get("data_final"))
-    periodo = f"{ini} A {fim}" if ini and fim and ini != fim else ini or fim
-    return " - ".join([*_conta(dados, conta_siga), " ".join(p for p in (tipo, periodo) if p)]) + _extensao(dados, ".ofx")
+    return " - ".join([*_conta(dados, conta_siga), _com_periodo(tipo, dados)]) + _extensao(dados, ".ofx")
+
+
+def nome_relatorio_pix(relatorio: dict[str, Any], extrato: dict[str, Any]) -> str:
+    """Nome do relatório PIX: a conta sai do extrato, porque o relatório só traz o final dela.
+
+    Args:
+        relatorio: Relatório lido (data_inicial, data_final, caminho_arquivo).
+        extrato: Extrato da mesma conta, com `conta_siga_corrente` mapeada no card.
+    """
+    conta = _conta(extrato, str(extrato.get("conta_siga_corrente") or ""))
+    return " - ".join([*conta, _com_periodo("MOVIMENTACOES PIX", relatorio)]) + _extensao(relatorio, ".xlsx")
 
 
 def nome_fatura_cartao(fatura: dict[str, Any], conta_siga: str) -> str:

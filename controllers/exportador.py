@@ -59,10 +59,12 @@ class Exportador:
             # O SIGA legado em ASP classic quebra se mandarmos '1.530,50' ou '1530.50'
             valor_fmt = f"{tx.get('valor', 0.0):.2f}".replace(".", ",")
 
-            # Formato SIGA Csv: DATA;HISTÓRICO;VALOR
+            # Formato SIGA Csv: DATA;HISTÓRICO;VALOR, e a casa de oração num quarto campo quando
+            # o PIX a identifica (IT.TES.05, itens 5 e 6)
             # O histórico (MEMO + NAME) é o texto exportado; a filtragem usa só o MEMO.
             historico = " ".join((tx.get('historico') or tx.get('descricao', '')).replace(";", ",").splitlines())
-            linhas_limpas.append(f"{tx.get('data', '')};{historico.strip()};{valor_fmt}")
+            casa = f";{tx['casa_oracao']}" if tx.get("casa_oracao") else ""
+            linhas_limpas.append(f"{tx.get('data', '')};{historico.strip()};{valor_fmt}{casa}")
 
         try:
             # Utiliza utf-8 padrão (sem BOM) para evitar que o importador web ASP do SIGA

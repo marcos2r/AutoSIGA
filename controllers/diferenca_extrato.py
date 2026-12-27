@@ -9,7 +9,8 @@ explicação". Só lê e explica; nada aqui decide lançar.
 """
 
 import re
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 
 from controllers.baixa_contas_pagar import linhas_do_painel as linhas_dos_pagamentos
 from controllers.baixa_energia import BAIXADA, linhas_do_painel
@@ -104,9 +105,15 @@ def itens_da_diferenca(r: ResultadoExtrato) -> list[tuple[str, str, float | None
     return itens
 
 
-def linhas_do_extrato(r: ResultadoExtrato) -> list[tuple[str, str]]:
+def linhas_do_extrato(r: ResultadoExtrato,
+                      datas_erradas: Sequence[tuple[MovimentoSiga, MovimentoBanco]] = ()) -> list[tuple[str, str]]:
     """Linhas de detalhe de um extrato no painel: a composição da diferença e as baixas de energia,
     de boletos e de PIX.
+
+    Args:
+        r: Resultado do extrato.
+        datas_erradas: Pares (SIGA, banco) em que só a data difere: saem das duas listas de itens
+            sem par e aparecem juntos, porque se anulam na diferença.
 
     Returns:
         list[tuple[str, str]]: (nível, texto); o nível só escolhe a cor.
@@ -116,7 +123,16 @@ def linhas_do_extrato(r: ResultadoExtrato) -> list[tuple[str, str]]:
     if r.saldo.status != DIVERGE or r.sobras is None or r.faltas is None:
         return avisos + baixas
     c = compor_diferenca(r.saldo.diferenca, r.sobras, r.faltas, r.localidade)
+    com_par = {id(m) for par in datas_erradas for m in par}
+    c = replace(c, sobras=[s for s in c.sobras if id(s) not in com_par],
+                energia=[f for f in c.energia if id(f) not in com_par],
+                outros=[f for f in c.outros if id(f) not in com_par])
     linhas = [("neutro", f"{_RECUO}De onde vem a diferença de {moeda(r.saldo.diferenca)}:")]
+    if datas_erradas:
+        linhas.append(("alerta", f"{_RECUO}• {len(datas_erradas)} lançamento(s) com a data diferente da do banco "
+                                 "(não mudam a diferença). Confira e corrija a data no SIGA:"))
+        linhas += [("alerta", f"{_RECUO * 2}{s.historico or 'sem histórico'} · {moeda(s.valor)} · "
+                              f"no SIGA {s.data} → no banco {b.data}") for s, b in datas_erradas]
     if c.sobras:
         linhas.append(("alerta", f"{_RECUO}• {_efeito(sum(s.valor for s in c.sobras))}: "
                                  f"{len(c.sobras)} lançamento(s) no SIGA sem par no banco"))

@@ -150,6 +150,10 @@ Cruzamento do OFX de maio/2026 de uma conta corrente da ADM com a grade da TES01
 - Energia: as faturas das casas de oração são baixadas na conta corrente de **manutenção**, uma baixa por fatura, no dia do débito (dia 26); a da ADM, na conta regional, no vencimento (dia 22). De jul a set/2026, 80 faturas foram baixadas assim.
 - Lançamentos manuais às vezes ficam com data diferente da do banco (1 a 2 dias, fim de semana): a comparação de "sem par" precisa de tolerância de data.
 
+### Quem lança os depósitos
+
+Os depósitos das coletas são lançados pelo coletor de cada casa de oração, no módulo Igreja (livro de coleta), e aparecem sozinhos na Tesouraria. A Tesouraria confere e só lança o depósito do valor que ficou em caixa na administração. Por isso depósito sem lançamento, ou com valor diferente, é "conferir com a casa", nunca "lançar no SIGA" (`controllers/acoes_relatorio.py`).
+
 ## TES01506 — Baixar provisão (formulário)
 
 - Cabeçalho só para leitura (lote, datas, documento, valor, conta provisão, fornecedor, parcela, vencimento). Campos da baixa: `#f_datapagamento` (obrigatório), `#f_valorapagar` (obrigatório, vem com o saldo), `#f_multa`, `#f_juros`, `#f_desconto` e `#f_total` calculado.

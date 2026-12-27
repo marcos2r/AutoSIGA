@@ -164,9 +164,9 @@ def test_saldos_que_fecham(monkeypatch, tmp_path):
     assert dados["saldo_atual"] == 1303.21
     assert dados["data_saldo"] == "31/05/2026"
     assert dados["movimentos"] == [
-        {"data": "04/05/2026", "tipo": "APLICACAO", "valor": 500.0},
-        {"data": "06/05/2026", "tipo": "RESGATE", "valor": 200.0},
-        {"data": "06/05/2026", "tipo": "RENDIMENTO", "valor": 3.21},
+        {"data": "04/05/2026", "tipo": "APLICACAO", "valor": 500.0, "historico": "Aplicacoes"},
+        {"data": "06/05/2026", "tipo": "RESGATE", "valor": 200.0, "historico": "Resgates"},
+        {"data": "06/05/2026", "tipo": "RENDIMENTO", "valor": 3.21, "historico": "Rendimentos"},
     ]
     # O bot continua recebendo só os rendimentos
     assert [tx["valor"] for tx in dados["transacoes"]] == [3.21]

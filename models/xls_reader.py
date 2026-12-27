@@ -364,7 +364,7 @@ class XlsReader:
                 logging.warning(f"Linha {r} do XLS com histórico desconhecido ignorada: {hist_val}")
                 continue
 
-            movimentos.append({"data": data_val, "tipo": tipo, "valor": valor_float})
+            movimentos.append({"data": data_val, "tipo": tipo, "valor": valor_float, "historico": str(hist_val).strip()})
             if tipo == "RENDIMENTO":
                 transacoes.append({
                     "data": data_val,

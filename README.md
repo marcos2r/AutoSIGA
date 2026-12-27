@@ -1,16 +1,16 @@
-# AutoSIGA v1.17.0 🚀
+# AutoSIGA v1.17.1 🚀
 
 **AutoSIGA** é um motor avançado de RPA (Robotic Process Automation) construído em Python, voltado para a automatização e conciliação de tesourarias baseadas nas regras IT.TES.05. Ele cruza digitalmente extratos bancários brutos (`.OFX`) com o painel contábil administrativo SIGA (Sistema de Informação e Gestão), injetando dados, poupando centenas de horas humanas e reduzindo a taxa de erros a zero.
 
 ## 🎯 Por que o AutoSIGA existe?
 A conciliação bancária entre múltiplas jurisdições (como a de Administração/Conta Corrente e de Ponto de Pregação/Fundo de Aplicação) no SIGA era uma tarefa manual, exaustiva e suscetível à desorganização humana. O AutoSIGA atua como um robô que enxerga o sistema exatamente como você.
 
-## ✨ Destaques da Versão v1.17.0
+## ✨ Destaques da Versão v1.17.1
 
-- **Casa de Oração nas Ofertas por PIX**: Selecione o relatório "Movimentações PIX" do Sicredi junto dos extratos e o arquivo de ofertas leva o código da casa identificada no QR Code. Sem o relatório, tudo segue como antes.
-- **Relatório PIX Renomeado**: Ganha conta, banco e período no nome, como os extratos; os OFX do Sicredi passam a usar a conta curta.
-- **Erro do SIGA Explicado**: Na importação de ofertas, a mensagem do SIGA aparece na tela e fica no log com a imagem.
-- **Casa Não Aceita pelo SIGA**: Casa com cadastro administrativo não derruba mais o arquivo: a oferta vai sem o código e aparece no resumo.
+- **Depósitos Conferidos com a Casa**: O relatório não manda mais a Tesouraria lançar os depósitos das coletas, que são lançados pela casa de oração no módulo Igreja.
+- **Menos Risco de Lançar em Dobro**: PIX e depósito de mesmo valor não se confundem mais, e o depósito creditado em duas partes é reconhecido.
+- **Pistas para Regularizar**: Provisão com provável erro de digitação, boleto que junta várias notas e carta de reaviso da Energisa aparecem em "O que Fazer".
+- **Casa de Oração nas Ofertas por PIX** (v1.17.0): Selecione o relatório "Movimentações PIX" do Sicredi junto dos extratos e o arquivo de ofertas leva o código da casa.
 
 O detalhe completo está em [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 

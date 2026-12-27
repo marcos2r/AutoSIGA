@@ -2,6 +2,25 @@
 
 Histórico das versões, da mais recente para a mais antiga. A versão atual é definida em `version.py`.
 
+## v1.17.1
+
+### Novidades
+
+- **Depósito é da Casa de Oração**: Quem lança os depósitos das coletas é o coletor, no módulo Igreja. O relatório não manda mais a Tesouraria lançar: pede para conferir com a casa e avisa que só se lança o valor que ficou em caixa na administração. Depósito do fim do período ainda fora do extrato vira "Aguardar a compensação".
+- **Recebimento da Congregação Separado**: O crédito que vem de um CNPJ da Congregação, na conta da DR, deixa de contar como PIX das casas e ganha uma orientação própria.
+- **Baixa com a Data Errada**: Quando valor, conta e favorecido são os mesmos e só a data difere, o Excel pede "Corrigir a data no SIGA" e o painel mostra as duas datas numa linha só, fora das listas de itens sem par.
+- **Pistas nas Provisões**: O relatório aponta a provisão de valor quase igual à compra do cartão (provável erro de digitação) e as notas do mesmo fornecedor que podem estar juntas num boleto, com o valor que falta.
+- **Carta de Reaviso da Energisa**: A matrícula e a referência em atraso aparecem em "O que Fazer".
+
+### Correções
+
+- **PIX Lançado Apontado como Falta**: Um depósito sem comprovante podia ficar com o PIX de mesmo valor e dia, e o relatório mandava lançar o PIX de novo.
+- **Comprovante "0000000"**: Os zeros não são mais tratados como um comprovante diferente, e o depósito casa por valor e data.
+- **Depósito Creditado em Duas Partes**: Casa com o lançamento único quando o comprovante, o dia e o depositante são os mesmos e a soma é exata.
+- **Par com Data Impossível**: O relatório não sugere mais um crédito do banco anterior ao depósito em mais de 3 dias.
+- **Compras Iguais no Cartão**: Com uma provisão para cada compra de mesmo valor, a fatura não fica mais pendente por "mais de uma provisão".
+- **Textos e Totais do Relatório**: "Tudo conciliado" virou "Nada para o robô lançar"; "Pendentes" virou "Não Gravados pelo Robô"; e o total de entradas e saídas inclui as contas de aplicação.
+
 ## v1.17.0
 
 ### Novidades

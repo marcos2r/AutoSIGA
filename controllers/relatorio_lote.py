@@ -81,7 +81,8 @@ def gerar(telemetria: dict[str, Any], filepath: str) -> None:
     """
     wb = openpyxl.Workbook()
     resultados = telemetria.get("extratos") or []
-    plano = montar_plano(resultados, telemetria.get("provisoes_vencidas") or [])
+    plano = montar_plano(resultados, telemetria.get("provisoes_vencidas") or [],
+                         telemetria.get("reavisos_energia") or [])
     _aba_resumo(wb.active, telemetria, resultados, plano)
     if resultados:
         _aba_acoes(wb, plano)
@@ -131,7 +132,7 @@ def _aba_resumo(ws: Any, telemetria: dict[str, Any], resultados: list[ResultadoE
             ("Lançamentos do SIGA sem Par no Banco", sum(len(r.sobras or []) for r in resultados), False),
             ("Lançamentos Feitos pelo Robô", telemetria.get("injecoes", 0), False),
             ("Baixas de Pagamento Efetuadas", contar_baixas_efetuadas(resultados), False),
-            ("Volume Movimentado nos Extratos", round(telemetria.get("volume_financeiro", 0.0), 2), True),
+            ("Entradas mais Saídas nos Extratos", round(telemetria.get("volume_financeiro", 0.0), 2), True),
         ]
     linha = 3
     for rotulo, valor, em_reais in metricas:
@@ -168,8 +169,8 @@ def _aba_acoes(wb: Any, plano: PlanoDeAcoes) -> None:
 def _aba_prova_real(wb: Any, resultados: list[ResultadoExtrato], plano: PlanoDeAcoes) -> None:
     """Uma linha por conta: saldos, diferença, itens de cada lado e o resultado."""
     ws = tabela(wb, "Prova Real", [
-        "Localidade", "Conta SIGA", "Conta Bancária", "Saldo Banco", "Saldo SIGA", "Diferença", "Lançados",
-        "Pendentes", "Resultado", "Tipo", "Período", "Itens no Banco", "Itens no SIGA", "Sem Lançamento no SIGA",
+        "Localidade", "Conta SIGA", "Conta Bancária", "Saldo Banco", "Saldo SIGA", "Diferença", "Lançados pelo Robô",
+        "Não Gravados pelo Robô", "Resultado", "Tipo", "Período", "Itens no Banco", "Itens no SIGA", "Sem Lançamento no SIGA",
         "Sem Par no Banco", "Diferença após Excluir Repetidos", "Avisos"], [
         (r.localidade, r.conta_siga, r.conta_id, r.saldo.saldo_banco, r.saldo.saldo_siga,
          r.saldo.diferenca if r.saldo.status == DIVERGE else None, r.lancados, r.pendentes, resumo_resultado(r)[1],

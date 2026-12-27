@@ -151,3 +151,18 @@ def test_pix_das_casas_na_conta_da_dr_saem_da_diferenca_real():
 def test_pix_recebido_fora_da_dr_continua_como_falta():
     r = _resultado(145.0, 100.0, [], [MovimentoBanco("03/11/2026", 45.0, PIX_CASA)])
     assert [i[3] for i in itens_da_diferenca(r)] == [ORIGEM_FALTA]
+
+
+def test_baixa_com_a_data_errada_aparece_uma_vez_com_as_duas_datas():
+    from controllers.acoes_relatorio import montar_plano
+
+    siga = MovimentoSiga("07/12/2026", -510.0, "NF 1 - CASA DE LOCACAO DE MAQUINAS")
+    banco = MovimentoBanco("14/12/2026", -510.0, "LIQUIDACAO BOLETO- CASA DA LOCACAO DE MAQUINAS")
+    outro = MovimentoBanco("14/12/2026", -30.0, "DARF")
+    r = _resultado(1.0, 31.0, [siga], [banco, outro])
+    pares = [(p.siga, p.banco) for p in montar_plano([r]).pares if p.so_a_data]
+    textos = [t for _, t in linhas_do_extrato(r, pares)]
+    assert sum("LOCACAO" in t for t in textos) == 1
+    assert any("no SIGA 07/12/2026 → no banco 14/12/2026" in t for t in textos)
+    assert any("1 movimento(s) do banco sem lançamento" in t for t in textos)
+    assert not any("sem par no banco" in t for t in textos)

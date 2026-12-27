@@ -7,6 +7,7 @@ de negócio (Data de corte, UCs duplicadas, relacionamento de UC -> Localidade).
 
 import logging
 import os
+import re
 import shutil
 from collections.abc import Iterable
 from datetime import date, datetime
@@ -18,6 +19,18 @@ from models.config_manager import ConfigManager
 from models.email_reader import EmailReader
 from models.faturas_pendentes import FaturasPendentes
 from models.pdf_extractor import SUFIXO_ALERTA, PdfExtractor
+
+
+def dados_do_reaviso(caminho: str) -> tuple[str, str] | None:
+    """(matrícula, "MM/AAAA") da carta de reaviso, pelo nome do anexo; None se não for reaviso.
+
+    Ex. (fictício): "..._reaviso9990011202610.pdf" → ("9990011", "10/2026").
+    """
+    nome = os.path.splitext(os.path.basename(caminho))[0].lower()
+    if "reaviso" not in nome:
+        return None
+    achado = re.search(r"reaviso(\d+)(20\d{2})(1[0-2]|0?[1-9])$", nome)
+    return (achado.group(1), f"{int(achado.group(3)):02d}/{achado.group(2)}") if achado else ("não identificada", "")
 
 
 class FaturaEnergiaController:
@@ -95,7 +108,8 @@ class FaturaEnergiaController:
         return FaturaEnergiaController._classificar_por_uc(candidatas.values(), pendentes, config_mgr, log_msg)
 
     @staticmethod
-    def buscar_faturas_do_periodo(meses: list[str], callback_status=None, service: Any = None) -> tuple:
+    def buscar_faturas_do_periodo(meses: list[str], callback_status=None, service: Any = None,
+                                  reavisos: list[tuple[str, str]] | None = None) -> tuple:
         """Baixa do e-mail todas as faturas emitidas nos meses do lote de extratos, lidas ou não.
 
         Os PDFs ficam em `faturas_energisa/` (também os de outros meses, que alimentam o
@@ -106,6 +120,7 @@ class FaturaEnergiaController:
             meses: Competências "MM/AAAA" (saída de `periodo_energia.meses_do_lote`).
             callback_status (callable): Função para atualizar status na interface.
             service: Cliente da API do Gmail (None autentica pelo token.json).
+            reavisos: Recebe (matrícula, referência) das cartas de fatura em atraso.
 
         Returns:
             tuple: (lote_valido, lote_pendente_mapeamento, sem_emissao), em que sem_emissao
@@ -131,6 +146,8 @@ class FaturaEnergiaController:
                 progresso=lambda n, total: log_msg(f"Baixando as faturas do e-mail: {n} de {total} mensagens...", "#428BCA"))
             if pdfs:
                 log_msg(f"Lendo {len(pdfs)} fatura(s) baixada(s) do e-mail...", "#428BCA")
+            if reavisos is not None:
+                reavisos += dict.fromkeys(r for pdf in pdfs if (r := dados_do_reaviso(pdf)))
             lidas = [d for pdf in pdfs if (d := FaturaEnergiaController._extrair_e_organizar(
                 pdf, "", pasta_organizada, log_msg))]
         finally:

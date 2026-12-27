@@ -12,13 +12,21 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from typing import Any
 
 from controllers import baixa_contas_pagar as cp
 from controllers import baixa_energia as energia
-from controllers.classificador_extrato import DEPOSITO, classificar
+from controllers.classificador_extrato import DEPOSITO, OFERTA, classificar
 from controllers.diferenca_extrato import compor_diferenca
-from controllers.pareamento_extrato import TOLERANCIA, mesmo_comprovante, parse_data, textos_compativeis
+from controllers.pareamento_extrato import (
+    DIAS_TOLERANCIA,
+    TOLERANCIA,
+    mesmo_comprovante,
+    parse_data,
+    tem_comprovante,
+    textos_compativeis,
+)
 from controllers.prova_real import (
     CONTA_NAO_ENCONTRADA,
     DIVERGE,
@@ -29,6 +37,7 @@ from controllers.prova_real import (
     MovimentoBanco,
     MovimentoSiga,
     ResultadoExtrato,
+    eh_da_congregacao,
     moeda,
     pix_das_casas,
 )
@@ -39,6 +48,9 @@ DIAS_PAR_PROVAVEL = 10
 DIAS_MESMO_FAVORECIDO = 15  # na mesma conta e com o mesmo favorecido, a data pode estar mais longe
 # A partir desta quantidade, saídas do mesmo favorecido viram uma linha só
 _MINIMO_GRUPO = 3
+# Os depósitos das coletas são lançados pelo coletor no módulo Igreja; a Tesouraria confere
+_QUEM_LANCA = ("quem lança é a casa de oração (módulo Igreja): confira de qual casa é e avise; "
+               "a Tesouraria só lança se o valor ficou em caixa na administração")
 _RE_DOCUMENTO = re.compile(r"(?<!\d)(\d{14}|\d{11})(?!\d)")
 
 _ACAO_PAGAMENTO = {
@@ -93,6 +105,12 @@ class ParProvavel:
     banco: MovimentoBanco
     motivo: str
 
+    @property
+    def so_a_data(self) -> bool:
+        """Mesma conta, valor e favorecido: a baixa foi lançada com a data errada (depósito é da casa)."""
+        return (self.extrato_siga is self.extrato_banco and abs(self.siga.valor - self.banco.valor) <= TOLERANCIA
+                and not _eh_deposito(self.siga.historico, self.siga.valor))
+
 
 @dataclass
 class Repetido:
@@ -125,12 +143,14 @@ def nome_conta(r: ResultadoExtrato) -> str:
     return r.conta_siga or r.conta_id
 
 
-def montar_plano(resultados: list[ResultadoExtrato], vencidas: Iterable[ProvisaoVencida] = ()) -> PlanoDeAcoes:
+def montar_plano(resultados: list[ResultadoExtrato], vencidas: Iterable[ProvisaoVencida] = (),
+                 reavisos: Iterable[tuple[str, str]] = ()) -> PlanoDeAcoes:
     """Distribui os itens sem par do lote em ações, sem repetir nenhum.
 
     Args:
         resultados: Um por extrato do lote.
         vencidas: Provisões vencidas sem baixa, para sugerir a de mesmo valor.
+        reavisos: (matrícula, referência) das cartas de fatura em atraso da Energisa.
     """
     vencidas = list(vencidas)
     _alinhar_duplicidades(resultados)
@@ -161,8 +181,10 @@ def montar_plano(resultados: list[ResultadoExtrato], vencidas: Iterable[Provisao
     for r in resultados:
         acoes += _dos_pagamentos(r, faltas, vencidas) + _da_energia(r, faltas)
     acoes += _das_faltas(faltas)
-    acoes += [Acao(5, "Conferir no SIGA", r.localidade, nome_conta(r), s.data, s.historico or "sem histórico", s.valor,
-                   "lançamento sem movimento correspondente no banco") for r, s in sobras]
+    acoes += [_acao_da_sobra(r, s) for r, s in sobras]
+    acoes += [Acao(3, "Conferir fatura de energia em atraso", "", "", "", f"Matrícula {matricula}", None,
+                   f"a Energisa enviou carta de reaviso da referência {referencia or 'não informada'}: "
+                   "confira se já foi paga") for matricula, referencia in reavisos]
     acoes += [a for r in resultados for a in _do_resto(r)]
     acoes += _das_casas(casas)
     acoes.sort(key=lambda a: (a.ordem, -abs(a.valor or 0.0)))
@@ -277,10 +299,12 @@ def _motivo_do_par(rs: ResultadoExtrato, s: MovimentoSiga, rb: ResultadoExtrato,
     if not dia_s or not dia_b or (s.valor > 0) != (f.valor > 0):
         return None
     dias = abs((dia_s - dia_b).days)
+    depositos = _eh_deposito(s.historico, s.valor) and _eh_deposito(f.descricao, f.valor)
+    if depositos and (dia_s - dia_b).days > DIAS_TOLERANCIA:
+        return None  # o banco não credita um depósito dias antes de ele ser feito
     if dias > DIAS_MESMO_FAVORECIDO:
         return None
     mesma_conta = rs is rb
-    depositos = _eh_deposito(s.historico, s.valor) and _eh_deposito(f.descricao, f.valor)
     if dias > DIAS_PAR_PROVAVEL and (depositos or not mesma_conta):
         return None
     if abs(s.valor - f.valor) > TOLERANCIA:
@@ -289,7 +313,8 @@ def _motivo_do_par(rs: ResultadoExtrato, s: MovimentoSiga, rb: ResultadoExtrato,
         return None
     # Valor igual sozinho é coincidência comum: exige o mesmo favorecido ou, na mesma conta, dois depósitos
     if mesma_conta and depositos:
-        return 1, dias, "mesmo valor, comprovante diferente"
+        diferenca = "comprovante diferente" if tem_comprovante(s) else "sem comprovante no SIGA"
+        return 1, dias, f"mesmo valor, {diferenca}"
     if not textos_compativeis(s.historico, f.descricao):
         return None
     if mesma_conta:
@@ -298,20 +323,27 @@ def _motivo_do_par(rs: ResultadoExtrato, s: MovimentoSiga, rb: ResultadoExtrato,
 
 
 def _eh_deposito(texto: str, valor: float) -> bool:
-    return valor > 0 and (texto.strip().upper().startswith("DEP")
-                          or classificar({"descricao": texto, "valor": valor}).categoria == DEPOSITO)
+    texto = texto.strip().upper()  # "DEPÓSITO/PIX - OFERTA" é a oferta importada, não um depósito
+    return valor > 0 and "PIX" not in texto and (
+        texto.startswith("DEP") or classificar({"descricao": texto, "valor": valor}).categoria == DEPOSITO)
 
 
 def _acao_do_par(p: ParProvavel) -> Acao:
+    deposito = _eh_deposito(p.siga.historico, p.siga.valor)
     if p.extrato_siga is not p.extrato_banco:
         acao, conta = "Corrigir a conta no SIGA", f"{nome_conta(p.extrato_siga)}, {nome_conta(p.extrato_banco)}"
     elif abs(p.siga.valor - p.banco.valor) > TOLERANCIA:
-        acao, conta = "Conferir o valor no SIGA", nome_conta(p.extrato_siga)
+        acao = "Conferir o valor com a casa" if deposito else "Conferir o valor no SIGA"
+        conta = nome_conta(p.extrato_siga)
     else:
-        acao, conta = "Conferir par provável", nome_conta(p.extrato_siga)
+        acao = "Corrigir a data no SIGA" if p.so_a_data else "Conferir par provável"
+        conta = nome_conta(p.extrato_siga)
+    casa = "; a correção é da casa de oração que lançou" if deposito else ""
+    if p.so_a_data:
+        casa = f"; se for o mesmo pagamento, a data certa é {p.banco.data}"
     return Acao(2, acao, p.extrato_siga.localidade, conta, p.siga.data, p.siga.historico or "sem histórico",
                 p.siga.valor, f"{p.motivo}; no banco: {p.banco.data} · {_limpa(p.banco.descricao)} · "
-                              f"{moeda(p.banco.valor)}")
+                              f"{moeda(p.banco.valor)}{casa}")
 
 
 def _retirar(faltas, r: ResultadoExtrato, data: str, valor: float, documento: str = "") -> bool:
@@ -339,16 +371,24 @@ def _dos_pagamentos(r: ResultadoExtrato, faltas, vencidas: list[ProvisaoVencida]
             detalhe += ": " + "; ".join(f"{nome} {moeda(valor)} ({motivo})"
                                         for _, nome, valor, motivo in b.decisao.pendencias)
         elif b.situacao == cp.SEM_PROVISAO:
-            detalhe += _sugestao_vencida(r, pg.valor, vencidas)
+            detalhe += _sugestao_vencida(r, pg.valor, pg.nome, vencidas)
         acoes.append(Acao(3, rotulo, r.localidade, nome_conta(r), pg.data, pg.nome, -pg.valor, detalhe))
     return acoes
 
 
-def _sugestao_vencida(r: ResultadoExtrato, valor: float, vencidas: list[ProvisaoVencida]) -> str:
-    """Provisão vencida de mesmo valor na localidade, se for uma só (o fornecedor pode ser outro)."""
-    iguais = [v for v in vencidas if v.localidade == r.localidade and abs(v.a_pagar - valor) <= TOLERANCIA]
+def _sugestao_vencida(r: ResultadoExtrato, valor: float, nome: str, vencidas: list[ProvisaoVencida]) -> str:
+    """Provisão vencida de mesmo valor, se for uma só (o fornecedor pode ser outro), ou as do
+    mesmo fornecedor que podem estar juntas num boleto só."""
+    da_localidade = [v for v in vencidas if v.localidade == r.localidade]
+    iguais = [v for v in da_localidade if abs(v.a_pagar - valor) <= TOLERANCIA]
     if len(iguais) != 1:
-        return ""
+        notas = [v for v in da_localidade if cp.mesmo_fornecedor(nome, v.fornecedor)]
+        soma = round(sum(v.a_pagar for v in notas), 2)
+        if len(notas) < 2 or soma > valor + TOLERANCIA:
+            return ""
+        falta = f", faltam {moeda(valor - soma)}" if valor - soma > TOLERANCIA else ""
+        return (f"; o boleto pode juntar várias notas: há {len(notas)} provisões vencidas deste fornecedor "
+                f"({', '.join(v.numero for v in notas)}) que somam {moeda(soma)}{falta}")
     v = iguais[0]
     return f"; há uma provisão de mesmo valor, confira se é ela: {v.numero} de {v.fornecedor}, venceu {v.vencimento}"
 
@@ -382,15 +422,45 @@ def _das_faltas(faltas) -> list[Acao]:
         r, primeiro = itens[0]
         deposito = _eh_deposito(primeiro.descricao, primeiro.valor)
         nome = "depósitos" if deposito else f"movimentos de {_favorecido(primeiro.descricao)}"
-        acoes.append(Acao(4, "Lançar no SIGA", r.localidade, nome_conta(r), _intervalo([f.data for _, f in itens]),
+        rotulo, detalhe = _rotulo_da_falta(primeiro)
+        acoes.append(Acao(4, rotulo, r.localidade, nome_conta(r), _intervalo([f.data for _, f in itens]),
                           f"{len(itens)} {nome}", round(sum(f.valor for _, f in itens), 2),
-                          "no banco, sem lançamento no SIGA; lista completa na aba Itens sem Par"))
+                          f"{detalhe}; lista completa na aba Itens sem Par"))
     return acoes
 
 
 def _acao_da_falta(r: ResultadoExtrato, f: MovimentoBanco) -> Acao:
-    return Acao(4, "Lançar no SIGA", r.localidade, nome_conta(r), f.data, _limpa(f.descricao), f.valor,
-                "no banco, sem lançamento no SIGA")
+    rotulo, detalhe = _rotulo_da_falta(f)
+    return Acao(4, rotulo, r.localidade, nome_conta(r), f.data, _limpa(f.descricao), f.valor, detalhe)
+
+
+def _rotulo_da_falta(f: MovimentoBanco) -> tuple[str, str]:
+    """O que fazer com um movimento do banco sem lançamento, conforme quem o lança no SIGA."""
+    if _eh_deposito(f.descricao, f.valor):
+        return "Conferir depósito com a casa", f"no banco, sem lançamento no SIGA; {_QUEM_LANCA}"
+    if eh_da_congregacao(f):
+        return "Conferir recebimento da Congregação", (
+            "no banco, sem lançamento no SIGA; se veio de outra administração, confirme o recebimento em "
+            "Transf. Numerários; se é entre contas próprias, lance a transferência")
+    if "PIX" in f.descricao.upper() and classificar({"descricao": f.descricao, "valor": f.valor}).categoria == OFERTA:
+        return "Conferir oferta importada", (
+            "PIX no banco, sem lançamento no SIGA; oferta entra pela Importação Extrato: confira se ela já está "
+            "lá antes de lançar")
+    return "Lançar no SIGA", "no banco, sem lançamento no SIGA"
+
+
+def _acao_da_sobra(r: ResultadoExtrato, s: MovimentoSiga) -> Acao:
+    """Lançamento do SIGA sem movimento no banco; depósito do fim do período ainda pode compensar."""
+    acao, detalhe = "Conferir no SIGA", "lançamento sem movimento correspondente no banco"
+    if _eh_deposito(s.historico, s.valor):
+        dia, fim = parse_data(s.data), parse_data(r.periodo[-10:])
+        if dia and fim and dia >= fim - timedelta(days=DIAS_TOLERANCIA):
+            acao = "Aguardar a compensação do depósito"
+            detalhe = "lançado no fim do período e ainda fora do extrato: confira no próximo extrato"
+        else:
+            acao = "Conferir depósito com a casa"
+            detalhe += ": peça o comprovante à casa de oração que lançou"
+    return Acao(5, acao, r.localidade, nome_conta(r), s.data, s.historico or "sem histórico", s.valor, detalhe)
 
 
 def _do_resto(r: ResultadoExtrato) -> list[Acao]:

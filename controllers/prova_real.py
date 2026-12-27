@@ -51,6 +51,7 @@ _VAZIOS = ("", "-", "0,00", "0.00")
 # PIX recebido na conta da DR: pagamento de Bíblias/hinários de uma casa de oração, lançado pela
 # própria casa em outro módulo; só chega à Tesouraria no fechamento da casa
 _RE_PIX_RECEBIDO = re.compile(r"RECEBIMENTO\s+PIX", re.IGNORECASE)
+_RE_DA_CONGREGACAO = re.compile(r"\d{14}\s+CONGREGACAO", re.IGNORECASE)
 
 
 @dataclass
@@ -205,9 +206,20 @@ def movimentos_do_banco(dados: dict[str, Any]) -> list[tuple[str, float, str]] |
         movimentos = dados.get("movimentos")
         if movimentos is None:
             return None
-        return [(m["data"], _SINAL_MOVIMENTO.get(m.get("tipo", ""), 1) * abs(m["valor"]), m.get("tipo", ""))
+        return [(m["data"], _SINAL_MOVIMENTO.get(m.get("tipo", ""), 1) * abs(m["valor"]), _descricao_aplicacao(m))
                 for m in movimentos]
     return [(t.get("data", ""), t.get("valor", 0.0), t.get("descricao", "")) for t in dados.get("transacoes", [])]
+
+
+def _descricao_aplicacao(mov: dict[str, Any]) -> str:
+    """O tipo do movimento ou, no depósito em dinheiro direto na poupança, o texto do banco."""
+    historico = str(mov.get("historico") or "")
+    return historico if historico.upper().startswith("DEP") else str(mov.get("tipo", ""))
+
+
+def eh_da_congregacao(mov: MovimentoBanco) -> bool:
+    """Crédito vindo de um CNPJ da Congregação: transferência entre administrações ou entre contas."""
+    return mov.valor > 0 and bool(_RE_DA_CONGREGACAO.search(mov.descricao))
 
 
 def sobras_no_siga(movimentos_banco: list[tuple[Any, ...]],
@@ -283,10 +295,12 @@ def pix_das_casas(localidade: str, faltas: list[MovimentoBanco] | None) -> list[
 
     Não é falta de conciliação: cada casa de oração lança o pagamento de Bíblias/hinários no
     próprio módulo, e o lançamento só aparece na Tesouraria quando a casa faz o fechamento.
+    O que vem de um CNPJ da Congregação é de outra administração e fica como falta.
     """
     if not faltas or not eh_da_dr(localidade):
         return []
-    return [f for f in faltas if f.valor > 0 and _RE_PIX_RECEBIDO.search(f.descricao)]
+    return [f for f in faltas if f.valor > 0 and _RE_PIX_RECEBIDO.search(f.descricao)
+            and not eh_da_congregacao(f)]
 
 
 def resumo_resultado(r: ResultadoExtrato) -> tuple[str, str]:

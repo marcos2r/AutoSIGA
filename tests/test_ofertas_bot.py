@@ -8,7 +8,7 @@ def _bot():
 
 def _dados():
     return {
-        "conta_id": "58308-2",
+        "conta_id": "33333-3",
         "conta_siga_corrente": "10130",
         "transacoes": [
             {"valor": 100.0, "descricao": "PIX RECEBIDO", "data": "10/08/2026"},
@@ -33,7 +33,7 @@ def test_importar_ofertas_pula_quando_ja_existe_na_grade(tmp_path, monkeypatch):
     assert bot.importar_ofertas_siga(page=None, dados=_dados()) == "duplicado"
 
     # O TXT da conta é gravado ao lado do executável, só com as ofertas
-    arquivos = list((tmp_path / "ofertas_importadas").glob("OFERTAS_58308-2_202608_*.txt"))
+    arquivos = list((tmp_path / "ofertas_importadas").glob("OFERTAS_33333-3_202608_*.txt"))
     assert len(arquivos) == 1
     assert arquivos[0].read_text(encoding="utf-8").splitlines() == [
         "10/08/2026;PIX RECEBIDO;100,00",
@@ -222,3 +222,104 @@ def test_importacao_falha_se_continuar_em_branco(monkeypatch):
     page = _PaginaImportacao("https://siga/Area", [False, False])
     with pytest.raises(RuntimeError, match="TES05601"):
         _abrir(monkeypatch, page, ja_visivel=None)
+
+
+class _TelaGravacao:
+    """Página e iframe da TES05602 depois do Salvar: um roteiro de (janela aberta, avisos)."""
+
+    def __init__(self, roteiro):
+        self.roteiro, self.passo = roteiro, 0
+
+    first = property(lambda self: self)
+
+    def get_by_text(self, _texto):
+        return self
+
+    def locator(self, _seletor):
+        return self
+
+    def is_visible(self):
+        return self.roteiro[min(self.passo, len(self.roteiro) - 1)][0]
+
+    def evaluate(self, _js):
+        return self.roteiro[min(self.passo, len(self.roteiro) - 1)][1]
+
+
+def _aguardar(monkeypatch, roteiro, avisos_antes=()):
+    tela, relogio, fotos = _TelaGravacao(roteiro), [0.0], []
+
+    def dormir(segundos):
+        relogio[0] += segundos
+        tela.passo += 1
+
+    monkeypatch.setattr(ofertas.time, "sleep", dormir)
+    monkeypatch.setattr(ofertas.time, "monotonic", lambda: relogio[0])
+    bot = _bot()
+    monkeypatch.setattr(bot, "_capturar_tela_e_log", lambda page, nome: fotos.append(nome))
+    try:
+        bot._aguardar_gravacao(tela, tela, "10130", list(avisos_antes))
+    except RuntimeError as e:
+        return str(e), fotos
+    return None, fotos
+
+
+def test_gravacao_recusada_guarda_texto_e_foto_mesmo_se_o_aviso_sumir(monkeypatch):
+    erro, fotos = _aguardar(monkeypatch, [(True, ["Campo obrigatório"]), (True, ["Campo obrigatório", "Linha 3 inválida"]),
+                                          (True, [])], avisos_antes=["Campo obrigatório"])
+    assert erro == "o SIGA mostrou: Linha 3 inválida"
+    assert fotos == ["ofertas_aviso_10130"]
+
+
+def test_gravacao_com_aviso_de_sucesso_e_janela_fechada_nao_e_falha(monkeypatch):
+    assert _aguardar(monkeypatch, [(True, []), (True, ["Gravado com sucesso"]), (False, [])])[0] is None
+
+
+def test_gravacao_sem_resposta_estoura_o_prazo(monkeypatch):
+    assert "não fechou em 60 s" in _aguardar(monkeypatch, [(True, [])])[0]
+
+
+MSG_ADMINISTRATIVO = ("o SIGA mostrou: Ocorreu um erro ao obter os dados: -Não é permitido lançar receitas em cadastro "
+                      "administrativo. Código(s) administrativo(s) encontrado(s) no arquivo: BR 10-0533 | Oops!")
+
+
+def _importar_com_recusa(tmp_path, monkeypatch, mensagem):
+    """Importa com o SIGA recusando enquanto o arquivo tiver a casa BR 10-0533; devolve os TXT enviados."""
+    from unittest.mock import MagicMock
+    monkeypatch.setattr(ofertas, "diretorio_base", lambda: str(tmp_path))
+    monkeypatch.setattr(ofertas.time, "sleep", lambda s: None)
+    bot, dados, enviados, gravados = _bot(), _dados(), [], []
+    dados["transacoes"][0]["casa_oracao"] = "BR 10-0533"
+    dados["transacoes"][1]["casa_oracao"] = "BR 10-0064"
+
+    def gravar_txt(dados, _competencia):
+        caminho = tmp_path / f"{len(enviados)}.txt"
+        ofertas.Exportador.gerar_txt_ofertas(dados["transacoes"], str(caminho))
+        enviados.append(caminho.read_text(encoding="utf-8"))
+        return str(caminho)
+
+    def aguardar(*_):
+        if "BR 10-0533" in enviados[-1]:
+            raise RuntimeError(mensagem)
+        gravados.append("1\n20/08/2026\tR$ 1.600,50")
+
+    monkeypatch.setattr(bot, "_gravar_txt_ofertas", gravar_txt)
+    monkeypatch.setattr(bot, "_aguardar_gravacao", aguardar)
+    monkeypatch.setattr(bot, "_abrir_importacao_extrato", lambda page: MagicMock())
+    monkeypatch.setattr(bot, "_ler_grade_importacoes", lambda frame: list(gravados))
+    monkeypatch.setattr(bot, "_ler_avisos_importacao", lambda page, frame: [])
+    monkeypatch.setattr(bot, "_preencher_data_importacao", lambda modal, data: None)
+    monkeypatch.setattr(bot, "_selecionar_banco", lambda *a: True)
+    monkeypatch.setattr(bot, "_capturar_tela_e_log", lambda *a: None)
+    return bot.importar_ofertas_siga(MagicMock(), dados), enviados, getattr(bot, "casas_recusadas", [])
+
+
+def test_casa_administrativa_e_retirada_e_o_arquivo_reenviado(tmp_path, monkeypatch):
+    resultado, enviados, recusadas = _importar_com_recusa(tmp_path, monkeypatch, MSG_ADMINISTRATIVO)
+    assert resultado == "importado"
+    assert enviados[1].splitlines() == ["10/08/2026;PIX RECEBIDO;100,00", "20/08/2026;PIX RECEBIDO;1500,50;BR 10-0064"]
+    assert recusadas == ["BR 10-0533 (conta 10130)"]
+
+
+def test_recusa_por_outro_motivo_nao_reenvia(tmp_path, monkeypatch):
+    resultado, enviados, recusadas = _importar_com_recusa(tmp_path, monkeypatch, "o SIGA mostrou: linha 3 inválida BR 10-0533")
+    assert (resultado, len(enviados), recusadas) == ("falha", 1, [])

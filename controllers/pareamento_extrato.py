@@ -30,11 +30,15 @@ _PALAVRAS_GENERICAS = frozenset(
 )
 
 _RE_DEPOSITO = re.compile(r"\bDEP(?:[OÓ]SITO|\.)?\b", re.IGNORECASE)
+# A oferta importada chega ao SIGA como "DEPÓSITO/PIX - OFERTA": é PIX, não depósito em dinheiro
+_RE_PIX = re.compile(r"\bPIX\b", re.IGNORECASE)
 _RE_DOC_NUM = re.compile(r"(?<![A-Za-z0-9])\d{7,12}(?![A-Za-z0-9])")
 _RE_DOC_HEX = re.compile(
     r"(?<![A-Za-z0-9])(?=[0-9A-Fa-f]{8}(?![A-Za-z0-9]))"
     r"(?=[0-9A-Fa-f]*\d)(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{8}(?![A-Za-z0-9])"
 )
+
+_RE_DEPOSITANTE = re.compile(r"(?<![A-Za-z0-9])(?:\d{14}|\d{11})(?![A-Za-z0-9])")
 
 
 class _MovProtocol(Protocol):
@@ -61,13 +65,21 @@ def _texto_do_mov(mov: Any) -> str:
 
 
 def _eh_deposito(mov: Any) -> bool:
-    return mov.valor > 0 and bool(_RE_DEPOSITO.search(_texto_do_mov(mov)))
+    texto = _texto_do_mov(mov)
+    return mov.valor > 0 and bool(_RE_DEPOSITO.search(texto)) and not _RE_PIX.search(texto)
 
 
 def _docs_deposito(mov: Any) -> list[str]:
     """Códigos de comprovante numéricos (7-12 dígitos) e hexadecimais de ATM (8 chars)."""
     texto = _texto_do_mov(mov)
-    return _RE_DOC_NUM.findall(texto) + [c.upper() for c in _RE_DOC_HEX.findall(texto)]
+    # "0000000" é o coletor sem o número do comprovante em mãos, não um comprovante
+    numericos = [c for c in _RE_DOC_NUM.findall(texto) if c.strip("0")]
+    return numericos + [c.upper() for c in _RE_DOC_HEX.findall(texto)]
+
+
+def tem_comprovante(mov: Any) -> bool:
+    """O depósito traz um código de comprovante de verdade (zeros não contam)?"""
+    return bool(_docs_deposito(mov))
 
 
 def _mesmo_comprovante(docs_a: list[str], docs_b: list[str]) -> bool:
@@ -104,8 +116,14 @@ def parear_movimentos(
     1. Mesmo dia e mesmo valor (sem conflito de comprovante).
     2. Até ``DIAS_TOLERANCIA`` dias e mesmo valor (sem conflito de comprovante).
     3. Depósitos em até ``DIAS_DEPOSITO`` dias após a data do SIGA (sem conflito de comprovante).
-    4. Soma do mesmo dia (`casar_pela_soma`).
-    5. Soma em datas próximas com favorecido compatível (`casar_pela_soma_proxima`).
+    4. As passadas 1 e 2 de novo, agora entre depósito e outro crédito.
+    5. Depósito que o banco creditou em duas partes (`_casar_deposito_dividido`).
+    6. Soma do mesmo dia (`casar_pela_soma`).
+    7. Soma em datas próximas com favorecido compatível (`casar_pela_soma_proxima`).
+
+    As passadas 1 e 2 só casam depósito com depósito e o resto com o resto: um depósito em
+    dinheiro de R$ 200,00 não pode ficar com o PIX de R$ 200,00 do mesmo dia, senão o PIX, que
+    está lançado, aparece como falta. Entre candidatos iguais, vale o de favorecido parecido.
     """
     livres = list(movimentos_banco)
 
@@ -124,26 +142,8 @@ def parear_movimentos(
         else:
             sem_comprovante.append(mov)
 
-    pendentes: list[_TSiga] = []
-    for mov in sem_comprovante:
-        par = next((i for i, b in enumerate(livres)
-                    if b.data == mov.data and abs(b.valor - mov.valor) <= TOLERANCIA
-                    and not _comprovantes_conflitam(mov, b)), None)
-        if par is None:
-            pendentes.append(mov)
-        else:
-            livres.pop(par)
-
-    apos_tolerancia: list[_TSiga] = []
-    for mov in pendentes:
-        dia = parse_data(mov.data)
-        perto = [(abs((d - dia).days), i) for i, b in enumerate(livres)
-                 if dia and (d := parse_data(b.data)) and abs((d - dia).days) <= DIAS_TOLERANCIA
-                 and abs(b.valor - mov.valor) <= TOLERANCIA and not _comprovantes_conflitam(mov, b)]
-        if perto:
-            livres.pop(min(perto)[1])
-        else:
-            apos_tolerancia.append(mov)
+    pendentes = _casar_por_data(sem_comprovante, livres, 0, mesmo_tipo=True)
+    apos_tolerancia = _casar_por_data(pendentes, livres, DIAS_TOLERANCIA, mesmo_tipo=True)
 
     sobras: list[_TSiga] = []
     for mov in apos_tolerancia:
@@ -160,11 +160,62 @@ def parear_movimentos(
         else:
             sobras.append(mov)
 
+    sobras = _casar_por_data(sobras, livres, 0, mesmo_tipo=False)
+    sobras = _casar_por_data(sobras, livres, DIAS_TOLERANCIA, mesmo_tipo=False)
+    sobras = _casar_deposito_dividido(sobras, livres)
     livres, sobras = casar_pela_soma(livres, sobras)
     sobras, livres = casar_pela_soma(sobras, livres)
     livres, sobras = casar_pela_soma_proxima(livres, sobras)
     sobras, livres = casar_pela_soma_proxima(sobras, livres)
     return sobras, livres
+
+
+def _casar_por_data(movimentos_siga: list[_TSiga], livres: list[Any], dias: int, mesmo_tipo: bool) -> list[_TSiga]:
+    """Casa por valor e data em até ``dias``, tira de ``livres`` o que casou e devolve o que sobrou."""
+    sobras: list[_TSiga] = []
+    for mov in movimentos_siga:
+        dia, texto, deposito = parse_data(mov.data), _texto_do_mov(mov), _eh_deposito(mov)
+        candidatos = []
+        for i, b in enumerate(livres):
+            if (abs(b.valor - mov.valor) > TOLERANCIA or (_eh_deposito(b) == deposito) != mesmo_tipo
+                    or _comprovantes_conflitam(mov, b)):
+                continue
+            if b.data == mov.data:
+                distancia = 0
+            elif dia and (dia_b := parse_data(b.data)) and abs((dia_b - dia).days) <= dias:
+                distancia = abs((dia_b - dia).days)
+            else:
+                continue
+            candidatos.append((distancia, not textos_compativeis(texto, _texto_do_mov(b)), i))
+        if candidatos:
+            livres.pop(min(candidatos)[2])
+        else:
+            sobras.append(mov)
+    return sobras
+
+
+def _casar_deposito_dividido(sobras: list[_TSiga], livres: list[Any]) -> list[_TSiga]:
+    """Casa o depósito que a casa lançou inteiro e o caixa eletrônico creditou em duas partes.
+
+    Exige o mesmo comprovante numa das partes e, na outra, o mesmo dia, o mesmo depositante
+    (CPF/CNPJ) e exatamente o valor que falta, sem outra opção.
+    """
+    restantes: list[_TSiga] = []
+    for mov in sobras:
+        docs = _docs_deposito(mov) if _eh_deposito(mov) else []
+        solucoes = [
+            (a, b) for a in livres
+            if docs and _eh_deposito(a) and a.valor < mov.valor and _mesmo_comprovante(docs, _docs_deposito(a))
+            for b in livres
+            if b is not a and _eh_deposito(b) and b.data == a.data
+            and set(_RE_DEPOSITANTE.findall(_texto_do_mov(a))) & set(_RE_DEPOSITANTE.findall(_texto_do_mov(b)))
+            and abs(a.valor + b.valor - mov.valor) <= TOLERANCIA
+        ]
+        if len(solucoes) == 1:
+            livres[:] = [x for x in livres if not any(x is s for s in solucoes[0])]
+        else:
+            restantes.append(mov)
+    return restantes
 
 
 def casar_pela_soma(agrupados: list[Any], detalhados: list[Any]) -> tuple[list[Any], list[Any]]:

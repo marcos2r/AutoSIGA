@@ -113,16 +113,16 @@ def test_sem_faltas_conhecidas_o_excel_lista_so_as_sobras():
 
 def test_cabecalho_com_a_conta_do_catalogo_mostra_nome_e_banco():
     from controllers.catalogo_contas import ContaSiga
-    r = ResultadoExtrato(conta_id="9030000000584141", conta_siga="10123", localidade="ADM - DOURADOS - MS",
+    r = ResultadoExtrato(conta_id="9030000000444444", conta_siga="10123", localidade="ADM - DOURADOS - MS",
                          tipo="CORRENTE", situacao="conciliado", periodo="01/10/2026 a 31/10/2026")
-    conta = ContaSiga("10123", "101", "ADM - DOURADOS - MS", "SICREDI", "0903", "584141", "MANUTENCAO")
-    assert cabecalho_extrato(r, conta) == ("10123 · MANUTENCAO · SICREDI ag. 0903 c/c 58414-1 · ADM - DOURADOS - MS"
+    conta = ContaSiga("10123", "101", "ADM - DOURADOS - MS", "SICREDI", "0903", "444444", "MANUTENCAO")
+    assert cabecalho_extrato(r, conta) == ("10123 · MANUTENCAO · SICREDI ag. 0903 c/c 44444-4 · ADM - DOURADOS - MS"
                                            " · Conta corrente · 01/10/2026 a 31/10/2026")
 
 
 def test_cabecalho_sem_catalogo_mostra_o_numero_da_conta_do_extrato():
-    r = ResultadoExtrato(conta_id="584141", conta_siga="10123", localidade="ADM", tipo="", situacao="conciliado")
-    assert cabecalho_extrato(r) == "10123 · conta 584141 · ADM · Conta corrente"
+    r = ResultadoExtrato(conta_id="444444", conta_siga="10123", localidade="ADM", tipo="", situacao="conciliado")
+    assert cabecalho_extrato(r) == "10123 · conta 444444 · ADM · Conta corrente"
 
 
 PIX_CASA = "RECEBIMENTO PIX-PIX_CRED 03282674147 FULANO DE TAL"
@@ -151,3 +151,18 @@ def test_pix_das_casas_na_conta_da_dr_saem_da_diferenca_real():
 def test_pix_recebido_fora_da_dr_continua_como_falta():
     r = _resultado(145.0, 100.0, [], [MovimentoBanco("03/11/2026", 45.0, PIX_CASA)])
     assert [i[3] for i in itens_da_diferenca(r)] == [ORIGEM_FALTA]
+
+
+def test_baixa_com_a_data_errada_aparece_uma_vez_com_as_duas_datas():
+    from controllers.acoes_relatorio import montar_plano
+
+    siga = MovimentoSiga("07/12/2026", -510.0, "NF 1 - CASA DE LOCACAO DE MAQUINAS")
+    banco = MovimentoBanco("14/12/2026", -510.0, "LIQUIDACAO BOLETO- CASA DA LOCACAO DE MAQUINAS")
+    outro = MovimentoBanco("14/12/2026", -30.0, "DARF")
+    r = _resultado(1.0, 31.0, [siga], [banco, outro])
+    pares = [(p.siga, p.banco) for p in montar_plano([r]).pares if p.so_a_data]
+    textos = [t for _, t in linhas_do_extrato(r, pares)]
+    assert sum("LOCACAO" in t for t in textos) == 1
+    assert any("no SIGA 07/12/2026 → no banco 14/12/2026" in t for t in textos)
+    assert any("1 movimento(s) do banco sem lançamento" in t for t in textos)
+    assert not any("sem par no banco" in t for t in textos)

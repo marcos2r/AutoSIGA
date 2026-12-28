@@ -119,7 +119,7 @@ def _bot_etapa(monkeypatch, conectado=True, autorizar=True, confirmadas=("F1",),
     monkeypatch.setattr(pe.EmailReader, "conectado", staticmethod(lambda: conectado))
     validas = validas if validas is not None else [_fatura("F1"), _fatura("F2", codigo="00099999999")]
     monkeypatch.setattr(pe.FaturaEnergiaController, "buscar_faturas_do_periodo",
-                        staticmethod(lambda meses, cb=None: reg.buscas.append(meses) or (validas, [], [])))
+                        staticmethod(lambda meses, cb=None, reavisos=None: reg.buscas.append(meses) or (validas, [], [])))
     monkeypatch.setattr(bot, "_garantir_localidade_competencia", lambda page, uc, comp: None)
     monkeypatch.setattr(bot, "_ler_provisoes_energisa", lambda page, periodo: [_prov("F2")])
     monkeypatch.setattr(bot, "_pedir_autorizacao",

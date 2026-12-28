@@ -2,6 +2,38 @@
 
 Histórico das versões, da mais recente para a mais antiga. A versão atual é definida em `version.py`.
 
+## v1.17.1
+
+### Novidades
+
+- **Depósito é da Casa de Oração**: Quem lança os depósitos das coletas é o coletor, no módulo Igreja. O relatório não manda mais a Tesouraria lançar: pede para conferir com a casa e avisa que só se lança o valor que ficou em caixa na administração. Depósito do fim do período ainda fora do extrato vira "Aguardar a compensação".
+- **Recebimento da Congregação Separado**: O crédito que vem de um CNPJ da Congregação, na conta da DR, deixa de contar como PIX das casas e ganha uma orientação própria.
+- **Baixa com a Data Errada**: Quando valor, conta e favorecido são os mesmos e só a data difere, o Excel pede "Corrigir a data no SIGA" e o painel mostra as duas datas numa linha só, fora das listas de itens sem par.
+- **Pistas nas Provisões**: O relatório aponta a provisão de valor quase igual à compra do cartão (provável erro de digitação) e as notas do mesmo fornecedor que podem estar juntas num boleto, com o valor que falta.
+- **Carta de Reaviso da Energisa**: A matrícula e a referência em atraso aparecem em "O que Fazer".
+
+### Correções
+
+- **PIX Lançado Apontado como Falta**: Um depósito sem comprovante podia ficar com o PIX de mesmo valor e dia, e o relatório mandava lançar o PIX de novo.
+- **Comprovante "0000000"**: Os zeros não são mais tratados como um comprovante diferente, e o depósito casa por valor e data.
+- **Depósito Creditado em Duas Partes**: Casa com o lançamento único quando o comprovante, o dia e o depositante são os mesmos e a soma é exata.
+- **Par com Data Impossível**: O relatório não sugere mais um crédito do banco anterior ao depósito em mais de 3 dias.
+- **Compras Iguais no Cartão**: Com uma provisão para cada compra de mesmo valor, a fatura não fica mais pendente por "mais de uma provisão".
+- **Textos e Totais do Relatório**: "Tudo conciliado" virou "Nada para o robô lançar"; "Pendentes" virou "Não Gravados pelo Robô"; e o total de entradas e saídas inclui as contas de aplicação.
+
+## v1.17.0
+
+### Novidades
+
+- **Casa de Oração nas Ofertas por PIX**: Com o relatório "Movimentações PIX" do Sicredi selecionado junto dos extratos, o AutoSIGA acha a casa de cada oferta pelo identificador do QR Code (`BR100064` ou `IBQRBR100064`) e grava o código no quarto campo do TXT (`...;300,53;BR 10-0064`), tanto no arquivo gerado quanto na importação no SIGA. O cruzamento é por pagador, valor e dia de crédito, e PIX de fim de semana ou feriado é procurado no dia útil seguinte. A tela mostra quantas ofertas ficaram com a casa e avisa quando há dúvida, código fora do cadastro ou extrato faltando. Sem o relatório, o arquivo sai como antes.
+- **Relatório PIX Renomeado na Origem**: Ganha conta SIGA, banco, conta corrente e período, como os extratos.
+
+### Correções
+
+- **Erro do SIGA na Importação de Ofertas**: O texto e a imagem do aviso ficam no log e a mensagem aparece na tela, em vez de esperar 60 segundos sem dizer o motivo. A janela é fechada para a conta seguinte não travar.
+- **Casa com Cadastro Administrativo**: O SIGA recusa o arquivo inteiro quando há uma casa assim. O robô tira o código só dessas ofertas, reenvia e informa no resumo.
+- **Conta Curta no Nome dos OFX**: O extrato OFX do Sicredi é renomeado com a conta como no banco (`12345-6`), e não com os 16 dígitos do arquivo.
+
 ## v1.16.0
 
 ### Novidades
@@ -58,7 +90,7 @@ Histórico das versões, da mais recente para a mais antiga. A versão atual é 
 - **Transferências entre Contas como Movimentação Interna**: As duas pontas de cada `TRANSF ENTRE CONTAS` do lote são juntadas pelo código da operação (`SI…`), pela data e pelo valor, e a transferência é gravada uma vez só, pela conta de origem, na `TES01704` (histórico `032 - TRANSF.VLR`). Ponta sem par no lote ou de outra localidade vira aviso no painel com o motivo.
 - **Recebimentos de Outras Administrações Confirmados**: Crédito de outra administração no extrato é casado com o `Pendente Recebimento` da `TES01301` (mesmo valor, data perto da emissão), e o robô confirma na `TES01313` com a data do extrato, o código da operação e a conta onde o dinheiro entrou. Remessas enviadas continuam com a tesouraria.
 - **Conciliação no Modelo do FOR.TES.02**: Nova aba `Conciliação FOR.TES.02` no Excel do painel final, com as 10 linhas do formulário por conta (saldo do extrato, depósitos e débitos não contabilizados, saldo do SIGA e o que ficou sem explicação).
-- **Avisos no Painel Final**: Aplicação com saldo e sem rendimento no mês, e tarifa do banco sem lançamento no SIGA, aparecem como aviso no cartão da conta. O cabeçalho de cada conta passa a mostrar o nome dela no SIGA e banco, agência e conta (`10123 · MANUTENCAO · SICREDI ag. 0903 c/c 58414-1`).
+- **Avisos no Painel Final**: Aplicação com saldo e sem rendimento no mês, e tarifa do banco sem lançamento no SIGA, aparecem como aviso no cartão da conta. O cabeçalho de cada conta passa a mostrar o nome dela no SIGA e banco, agência e conta (`10123 · MANUTENCAO · SICREDI ag. 0903 c/c 44444-4`).
 - **Classificador Único das Linhas do Extrato**: Um só módulo decide o que cada linha é (oferta, aplicação, tarifa, boleto, guia, cota capital, transferência…), com as regras em `regras_extrato.json`. Comparado em 1.318 linhas de extratos reais, o TXT de ofertas saiu idêntico ao anterior.
 - **Interface Mais Simples e Acessível**: Um único botão principal (`Conciliar no SIGA`), confirmação antes de apagar (tecla Esc e `Limpar`), contraste WCAG AA em todas as cores (com teste automático), avisos de sucesso na barra de status em vez de janelas com OK, cards confirmados recolhidos numa linha, etapas 1-2-3 numa linha só e atalhos visíveis nos botões. Tudo cabe na janela mínima de 880x520.
 - **Correções**: O Select2 espera a tela de "Aguarde" do SIGA sumir antes de cada tentativa (uma fatura de energia da ADM falhava por isso), e a gravação recusada pelo SIGA ("Formulário Incompleto") passa a parar com print e mensagem, em vez de contar como gravada.
@@ -199,7 +231,7 @@ Histórico das versões, da mais recente para a mais antiga. A versão atual é 
 
 ## v1.2.1
 
-- **Refatoração do Mapeamento**: Migração completa do armazenamento de mapeamentos no `config.json` para uma lista de objetos JSON estruturada, eliminando bugs de parse em contas que contêm caracteres especiais como hífens (ex: `58308-2`). Inclui migração automatizada e transparente do banco de dados legado.
+- **Refatoração do Mapeamento**: Migração completa do armazenamento de mapeamentos no `config.json` para uma lista de objetos JSON estruturada, eliminando bugs de parse em contas que contêm caracteres especiais como hífens (ex: `33333-3`). Inclui migração automatizada e transparente do banco de dados legado.
 - **Otimização de UI Responsiva para Lotes**: Melhoria de layout na interface gráfica que resume a exibição de lotes com mais de 3 arquivos (exibindo `... + X outros` em uma única linha), impedindo a quebra de proporções da janela e o estrangulamento do scroll de cards.
 - **Posicionamento e Geometria Persistentes**: O aplicativo agora detecta a resolução do monitor do usuário para se centralizar e dimensionar proporcionalmente no primeiro uso, além de salvar e restaurar automaticamente a última posição e tamanho utilizados ao ser fechado e reaberto.
 - **Prevenção de Gravação Prematura**: Correção de bug no ciclo de vida do Tkinter no qual a inicialização de componentes dropdown disparava gravações parciais incorretas com localidade vazia no banco.

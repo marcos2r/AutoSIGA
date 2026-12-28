@@ -303,3 +303,58 @@ def test_deposito_sem_comprovante_casa_em_ate_7_dias_mas_nao_em_10():
     assert parear([("23/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798")], siga) == ([], [])
     sobras, faltas = parear([("29/11/2026", 50.0, "DEP DINHEIRO ATM-4c6dd798")], siga)
     assert len(sobras) == 1 and len(faltas) == 1
+
+
+def _siga(*campos):
+    from controllers.prova_real import MovimentoSiga
+
+    return MovimentoSiga(*campos)
+
+
+def _pares(banco, siga):
+    from controllers.pareamento_extrato import parear_movimentos
+    from controllers.prova_real import MovimentoBanco
+
+    return parear_movimentos([MovimentoBanco(*b) for b in banco], [_siga(*s) for s in siga])
+
+
+def test_comprovante_so_de_zeros_nao_conta_como_comprovante():
+    assert _pares([("11/12/2026", 180.0, "DEP DINHEIRO ATM-5e6f7a9b")],
+                  [("09/12/2026", 180.0, "DEP. BANCÁRIO 0000000 BR 10-0999")]) == ([], [])
+
+
+def test_deposito_sem_comprovante_nao_toma_o_pix_de_mesmo_valor():
+    pix, dinheiro = "RECEBIMENTO PIX-PIX_CRED 00000000191 FULANO DE TAL", "DEP DINHEIRO ATM-4d5e6f8a"
+    sobras, faltas = _pares([("09/12/2026", 200.0, pix), ("04/12/2026", 200.0, dinheiro)],
+                            [("09/12/2026", 200.0, "DEP. BANCÁRIO BR 10-0999"), ("09/12/2026", 200.0, pix)])
+    assert [s.historico for s in sobras] == ["DEP. BANCÁRIO BR 10-0999"]
+    assert [f.descricao for f in faltas] == [dinheiro]
+
+
+def test_oferta_importada_e_pix_e_nao_deposito():
+    """A importação grava "DEPÓSITO/PIX - OFERTA": casa com o PIX, não com o dinheiro de mesmo valor."""
+    pix, dinheiro = "RECEBIMENTO PIX-PIX_CRED 00000000191 FULANO DE TAL", "DEP DINHEIRO ATM-1a2b3c4d"
+    sobras, faltas = _pares([("21/12/2026", 50.0, dinheiro), ("21/12/2026", 50.0, pix)],
+                            [("21/12/2026", 50.0, "DEPÓSITO/PIX - OFERTA PIEDADE/DIVERSOS")])
+    assert sobras == [] and [f.descricao for f in faltas] == [dinheiro]
+
+
+def test_sem_o_pix_no_siga_o_deposito_ainda_casa_com_outro_credito():
+    assert _pares([("09/12/2026", 200.0, "RECEBIMENTO PIX 00000000191 FULANO DE TAL")],
+                  [("09/12/2026", 200.0, "DEP. BANCÁRIO BR 10-0999")]) == ([], [])
+
+
+def test_entre_pix_iguais_casa_o_do_mesmo_nome():
+    _, faltas = _pares([("09/12/2026", 200.0, "RECEBIMENTO PIX MARIA SOUZA"), ("09/12/2026", 200.0, "RECEBIMENTO PIX JOAO LIMA")],
+                       [("09/12/2026", 200.0, "RECEBIMENTO PIX JOAO LIMA")])
+    assert [f.descricao for f in faltas] == ["RECEBIMENTO PIX MARIA SOUZA"]
+
+
+def test_deposito_creditado_em_duas_partes_do_mesmo_depositante():
+    partes = [("21/12/2026", 2825.0, "DEP DINHEIRO ATM-1a2b3c5f 00000000191 FULANO"),
+              ("21/12/2026", 50.0, "DEP DINHEIRO ATM-2b3c4d6e 00000000191 FULANO")]
+    siga = [("21/12/2026", 2875.0, "DEP. BANCÁRIO 1A2B3C5F BR 10-0999")]
+    assert _pares(partes, siga) == ([], [])
+    de_outro = [partes[0], ("21/12/2026", 50.0, "DEP DINHEIRO ATM-2b3c4d6e 00000000272 BELTRANO"),
+                ("21/12/2026", 700.0, "DEP DINHEIRO ATM-3c4d5e7f")]
+    assert len(_pares(de_outro, siga)[0]) == 1

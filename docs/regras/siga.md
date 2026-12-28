@@ -150,6 +150,10 @@ Cruzamento do OFX de maio/2026 de uma conta corrente da ADM com a grade da TES01
 - Energia: as faturas das casas de oração são baixadas na conta corrente de **manutenção**, uma baixa por fatura, no dia do débito (dia 26); a da ADM, na conta regional, no vencimento (dia 22). De jul a set/2026, 80 faturas foram baixadas assim.
 - Lançamentos manuais às vezes ficam com data diferente da do banco (1 a 2 dias, fim de semana): a comparação de "sem par" precisa de tolerância de data.
 
+### Quem lança os depósitos
+
+Os depósitos das coletas são lançados pelo coletor de cada casa de oração, no módulo Igreja (livro de coleta), e aparecem sozinhos na Tesouraria. A Tesouraria confere e só lança o depósito do valor que ficou em caixa na administração. Por isso depósito sem lançamento, ou com valor diferente, é "conferir com a casa", nunca "lançar no SIGA" (`controllers/acoes_relatorio.py`).
+
 ## TES01506 — Baixar provisão (formulário)
 
 - Cabeçalho só para leitura (lote, datas, documento, valor, conta provisão, fornecedor, parcela, vencimento). Campos da baixa: `#f_datapagamento` (obrigatório), `#f_valorapagar` (obrigatório, vem com o saldo), `#f_multa`, `#f_juros`, `#f_desconto` e `#f_total` calculado.
@@ -177,6 +181,7 @@ Cruzamento do OFX de maio/2026 de uma conta corrente da ADM com a grade da TES01
 - Consulta: Número, Data, Nome Arquivo (`AAAA/M - AAAAMMDD_HHMMSS`, montado pelo próprio SIGA: o mês é o da Data **menos 1** e o carimbo é o momento da importação; Data 31/10/2026 vira `2026/9 - ...`, e é assim em todo o histórico desde 2023), Valor; botões Novo, Filtros e Exportar.
 - **Novo** abre o modal "Importar Extrato" (TES05602): Data, Banco (select) e Histórico **fixo em "156 - DEPÓSITO/PIX - OFERTA PIEDADE/DIVERSOS"**, além do anexo do arquivo. Botões: Salvar e Novo, Salvar e Fechar, Fechar.
 - O bot (`bot/ofertas.py`, botão "Importar Ofertas no SIGA") importa aqui um TXT por conta corrente: Data = último dia do mês do extrato (no mês em curso, a data da última oferta), Banco = opção que contém o código mapeado no card (ex.: `10130`). Pula quando a grade já tem o mesmo valor numa linha datada a partir do 1º dia da competência (o SIGA não aceita data futura: digitado 30/11/2026 em 25/11/2026, gravou 25/11/2026; por isso, com o mês em curso, a Data vai com a data da última oferta; mês fechado segue com o último dia), e audita se surgiu uma linha nova com o valor total.
+- Formato do TXT (IT.TES.05, itens 5 e 6): `DATA;HISTÓRICO;VALOR` e, quando a casa é conhecida, um quarto campo com o código (`...;300,53;BR 10-0064`). O AutoSIGA só o preenche com o relatório "Movimentações PIX" do Sicredi carregado junto do extrato (`controllers/casas_pix.py`); sem o relatório, todas as linhas têm três campos. O mesmo arquivo pode misturar linhas com e sem casa (importado em 27/12/2026). Casa com cadastro administrativo faz o SIGA recusar o arquivo inteiro ("Não é permitido lançar receitas em cadastro administrativo. Código(s)...", num aviso, com o modal aberto): o robô tira a casa dessas ofertas e reenvia.
 - O Banco lista só as contas que recebem ofertas da localidade ativa (hoje 10129, 10130 e 10315).
 - A importação de ofertas **só é feita na ADM**: o bot pula as contas correntes da DR e das demais localidades e as conta como "Fora da ADM" no resumo.
 - **Não abra pelo campo Executar**: ele carrega `/TES/TES05601.aspx`, que dá 404 e deixa a Área de Trabalho na tela (visto em 02/11/2026). O bot abre pelo link do menu, `/SIS/Programa.aspx?programa=TES05601&f_inicio=S`, depois de esperar o blockUI da troca de competência.

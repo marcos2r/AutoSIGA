@@ -6,6 +6,7 @@ import logging
 import os
 from tkinter import filedialog, messagebox
 
+from controllers.casas_pix import ResumoCasas, preencher_casas
 from controllers.catalogo_contas import mesmo_extrato, so_digitos
 from controllers.exportador import Exportador
 from models.ofx_reader import OfxReader
@@ -38,6 +39,7 @@ class LoteExtratosMixin:
         """Processa uma lista de caminhos de arquivos e atualiza a UI com o lote de cards."""
         self.dados_processados_lote = []
         self.faturas_cartao = []  # XLS do cartão: não vira card, vai junto para a baixa das compras
+        self.relatorios_pix = []  # relatório PIX do Sicredi: só completa as ofertas com a casa de oração
         erros = []
 
         # Remove os cards anteriores da interface
@@ -64,6 +66,9 @@ class LoteExtratosMixin:
                 if dados.get("tipo_extrato") == "FATURA_CARTAO":
                     self.faturas_cartao.append(dados)
                     continue
+                if dados.get("tipo_extrato") == "RELATORIO_PIX":
+                    self.relatorios_pix.append(dados)
+                    continue
                 mantido = next((d for d in self.dados_processados_lote if mesmo_extrato(dados, d)), None)
                 if mantido is not None:
                     if _prioridade_extrato(dados) < _prioridade_extrato(mantido):
@@ -85,6 +90,8 @@ class LoteExtratosMixin:
         if erros:
             msg_erro = "Alguns arquivos não puderam ser lidos:\n\n" + "\n".join(erros)
             messagebox.showwarning("Erro de Leitura Parcial", msg_erro)
+
+        casas = preencher_casas(self.dados_processados_lote, self.relatorios_pix)
 
         if self.dados_processados_lote:
             self.lbl_no_data.pack_forget()
@@ -111,6 +118,8 @@ class LoteExtratosMixin:
                 texto_arquivos = f"{qtd} arquivo(s) selecionado(s):\n" + ", ".join(nomes_arquivos)
             if self.faturas_cartao:
                 texto_arquivos += f" + {len(self.faturas_cartao)} fatura(s) do cartão"
+            if self.relatorios_pix:
+                texto_arquivos += f" + relatório PIX: {casas.com_casa} de {casas.ofertas} oferta(s) com a casa de oração"
             self.label_arquivo.configure(text=texto_arquivos, text_color=tema.VERDE_TEXTO)
 
             self.validar_lote_e_atualizar_botoes()
@@ -123,6 +132,11 @@ class LoteExtratosMixin:
             self.atualizar_faixa_catalogo()
             self.atualizar_etapas()
             self.atualizar_status("Nenhum arquivo pôde ser lido.", tema.VERMELHO_TEXTO)
+
+        aviso_casas = _aviso_casas(casas, self.config_manager.get_localidades_energia())
+        if aviso_casas:
+            self.update_idletasks()
+            messagebox.showwarning("Casas de Oração dos PIX", aviso_casas)
 
         # Depois dos cards, para o aviso não aparecer sobre a tela vazia
         if arquivos_descartados:
@@ -145,6 +159,7 @@ class LoteExtratosMixin:
             return
         self.dados_processados_lote = []
         self.faturas_cartao = []
+        self.relatorios_pix = []
         for card in self.cards_lote:
             card.destroy()
         self.cards_lote = []
@@ -253,7 +268,11 @@ class LoteExtratosMixin:
             try:
                 sucesso, qtd_limpas, qtd_desc = Exportador.gerar_txt_ofertas(transacoes_acumuladas, filepath)
                 if sucesso:
-                    self.atualizar_status(f"TXT de ofertas salvo: {qtd_limpas} oferta(s) mantida(s), "
+                    com_casa = sum(1 for tx in Exportador.filtrar_ofertas(transacoes_acumuladas)[0]
+                                   if tx.get("casa_oracao"))
+                    # Sem relatório PIX carregado, nenhuma oferta tem casa e a mensagem é a de sempre
+                    detalhe = f" ({com_casa} com casa de oração)" if com_casa else ""
+                    self.atualizar_status(f"TXT de ofertas salvo: {qtd_limpas} oferta(s) mantida(s){detalhe}, "
                                           f"{qtd_desc} descartada(s).", tema.VERDE_TEXTO)
                 else:
                     messagebox.showwarning("Aviso", "Não sobrou nenhuma linha de Oferta para gerar arquivo!")
@@ -277,6 +296,23 @@ def _herdar_conta_id(vencedor, descartado):
     """Se o extrato mantido veio sem número de conta ('SICOOB') e o descartado tem, aproveita o número."""
     if not so_digitos(vencedor.get("conta_id")) and so_digitos(descartado.get("conta_id")):
         vencedor["conta_id"] = descartado["conta_id"]
+
+
+def _aviso_casas(casas: ResumoCasas, cadastro: list[dict]) -> str:
+    """Texto do que o relatório PIX não resolveu; vazio se não houver nada a conferir."""
+    partes = []
+    if casas.contas_sem_extrato:
+        partes.append("Relatório PIX sem o extrato da conta no lote (selecione os dois juntos): conta final "
+                      + ", ".join(casas.contas_sem_extrato))
+    if casas.em_duvida:
+        partes.append("Ofertas que ficaram sem casa porque há PIX iguais e não dá para saber qual é qual:\n"
+                      + "\n".join(f"• {item}" for item in casas.em_duvida))
+    conhecidos = {str(loc.get("codigo", "")).upper() for loc in cadastro}
+    fora = sorted(casas.codigos - conhecidos) if conhecidos else []
+    if fora:
+        partes.append("Casas que não estão no cadastro de localidades (confira o código antes de importar): "
+                      + ", ".join(fora))
+    return "\n\n".join(partes)
 
 
 def _aviso_duplicado(caminho, mantido):

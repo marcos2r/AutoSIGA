@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+from controllers.acoes_relatorio import montar_plano
 from controllers.diferenca_extrato import cabecalho_extrato, contar_baixas_efetuadas, linhas_do_extrato
 from controllers.duracao import formatar_duracao
 from controllers.prova_real import resumo_resultado
@@ -142,12 +143,14 @@ class DashboardMixin:
             contas = {c.codigo: c for c in self.config_manager.get_catalogo().contas}
         except Exception:
             contas = {}  # sem catálogo, o cabeçalho mostra o código e o número da conta do extrato
+        pares = [p for p in montar_plano(resultados).pares if p.so_a_data]
         for r, nivel in zip(resultados, niveis, strict=True):
             cartao = self._cartao(container, alerta=nivel == "alerta")
             ctk.CTkLabel(cartao, text=cabecalho_extrato(r, contas.get(r.conta_siga)), font=(tema.FONTE, 12, "bold"), text_color=tema.TEXTO,
                          anchor="w", justify="left", wraplength=max(300, largura - 60)).pack(fill="x", padx=12, pady=(8, 2))
             # O resumo do saldo e, abaixo, de onde vem a diferença e as baixas de energia com o motivo
-            self._linhas_no_cartao(cartao, [resumo_resultado(r)] + linhas_do_extrato(r), largura)
+            self._linhas_no_cartao(cartao, [resumo_resultado(r)] + linhas_do_extrato(
+                r, [(p.siga, p.banco) for p in pares if p.extrato_siga is r]), largura)
 
     def mostrar_dashboard_produtividade(self, telemetria, tempo_inicio):
         """Exibe o popup parabenizando a finalização dos trabalhos com métricas e ROI financeiro."""

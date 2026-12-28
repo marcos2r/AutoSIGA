@@ -76,13 +76,14 @@ class ProvisoesEnergiaMixin:
             self.update_status("E-mail não conectado: provisões de energia não buscadas.", "#666666")
             return None
         try:
-            faturas = FaturaEnergiaController.buscar_faturas_do_periodo(meses, self.update_status)
+            reavisos: list[tuple[str, str]] = []
+            faturas = FaturaEnergiaController.buscar_faturas_do_periodo(meses, self.update_status, reavisos=reavisos)
         except Exception as erro:
             logging.exception("Falha ao buscar as faturas de energia no e-mail.")
             motivo = mensagem_de_erro(erro)
             self.update_status(f"⚠️ Provisões de energia puladas: não consegui ler o e-mail ({motivo}).", "#F89406")
             return {"linhas": [("alerta", f"⚡ Provisões de energia não verificadas: {motivo}")]}
-        return {"meses": meses, "faturas": self._relacionar_ucs_novas(*faturas)}
+        return {"meses": meses, "faturas": self._relacionar_ucs_novas(*faturas), "reavisos": reavisos}
 
     def _relacionar_ucs_novas(self, validas, sem_localidade, sem_emissao):
         """Pergunta a localidade das UCs sem relação, ainda antes de abrir o SIGA.

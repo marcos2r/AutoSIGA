@@ -83,8 +83,8 @@ def test_par_provavel_por_data_conta_e_comprovante():
                  [_falta(724.0, "DEP DINHEIRO CAIXA AG-369435109"), _falta(60.0, "DEP DINHEIRO CAIXA AG-369000111")])
     acoes = _acoes(a, b, c)
     assert sorted((x.acao, x.conta) for x in acoes) == [
-        ("Conferir o valor no SIGA", "10130"), ("Conferir par provável", "10129"), ("Conferir par provável", "10130"),
-        ("Corrigir a conta no SIGA", "10129, 10124")]
+        ("Conferir o valor com a casa", "10130"), ("Conferir par provável", "10130"),
+        ("Corrigir a conta no SIGA", "10129, 10124"), ("Corrigir a data no SIGA", "10129")]
 
 
 def test_mesmo_valor_com_favorecido_diferente_nao_e_par():
@@ -287,3 +287,51 @@ def test_resumo_do_lote_conta_apenas_baixas_efetuadas(tmp_path):
         openpyxl.load_workbook(filepath)["Resumo do Lote"].iter_rows(min_row=4, max_col=2, values_only=True)
     )
     assert linhas["Baixas de Pagamento Efetuadas"] == 3
+
+
+def test_deposito_e_da_casa_de_oracao_e_a_tesouraria_so_confere():
+    r = _extrato("10130", [MovimentoSiga("25/12/2026", 452.0, "DEP. BANCÁRIO 3111111110 BR 10-0999"),
+                           MovimentoSiga("05/12/2026", 90.0, "DEP. BANCÁRIO 3111111121 BR 10-0999")],
+                 [_falta(480.0, "DEP DINHEIRO CAIXA AG-333333330")])
+    acoes = {x.valor: x for x in _acoes(r)}
+    assert acoes[480.0].acao == acoes[90.0].acao == "Conferir depósito com a casa"
+    assert "caixa na administração" in acoes[480.0].detalhe
+    assert acoes[452.0].acao == "Aguardar a compensação do depósito"
+
+
+def test_deposito_lancado_depois_do_credito_nao_e_par():
+    r = _extrato("10130", [MovimentoSiga("25/12/2026", 400.0, "DEP. BANCÁRIO 3222222220 BR 10-0999")],
+                 [_falta(400.0, "DEP DINHEIRO CAIXA AG-444444440", "20/12/2026")])
+    assert montar_plano([r]).pares == []
+
+
+def test_credito_da_congregacao_nao_e_pix_das_casas():
+    r = _extrato("10127", [], [_falta(4141.0, "RECEBIMENTO PIX-PIX_CRED 00000000000191 CONGREGACAO CRISTA NO BRASIL")],
+                 localidade="DR - CENTRAL")
+    assert [x.acao for x in _acoes(r)] == ["Conferir recebimento da Congregação"]
+
+
+def test_pix_de_oferta_manda_conferir_a_importacao():
+    assert [x.acao for x in _acoes(_extrato("10130", [], [_falta(200.0, "RECEBIMENTO PIX-PIX_CRED 00000000191 FULANO")]))] \
+        == ["Conferir oferta importada"]
+
+
+def test_boleto_de_varias_notas_mostra_o_que_falta():
+    vencidas = [ProvisaoVencida("ADM - CENTRAL", "24/12/2026", n, "PLANOVO CONSTRUTORA LTDA", v, 0.0, "Aprovado", 3)
+                for n, v in (("1", 625.0), ("2", 1300.0))]
+    r = _extrato("10129", [], [_falta(-2000.0, "LIQUIDACAO BOLETO 11111111111111 PLANOVO CONSTRUTORA LTDA")],
+                 baixas_cp=[_pagamento(cp.SEM_PROVISAO, 2000.0, "PLANOVO CONSTRUTORA LTDA")])
+    [acao] = _acoes(r, vencidas=vencidas)
+    assert "somam R$ 1.925,00, faltam R$ 75,00" in acao.detalhe
+
+
+def test_reaviso_da_energisa_entra_no_que_fazer(tmp_path):
+    from controllers.fatura_energia_controller import dados_do_reaviso
+
+    assert dados_do_reaviso("temp_reaviso9990011202610.pdf") == ("9990011", "10/2026")
+    assert dados_do_reaviso("temp_reaviso999001120269.pdf") == ("9990011", "09/2026")
+    assert dados_do_reaviso("fatura.pdf") is None
+    caminho = tmp_path / "lote.xlsx"
+    gerar({"extratos": [_extrato("10129")], "reavisos_energia": [("9990011", "10/2026")]}, str(caminho))
+    ws = openpyxl.load_workbook(caminho)["O que Fazer"]
+    assert ws["B2"].value == "Conferir fatura de energia em atraso" and "10/2026" in ws["G2"].value

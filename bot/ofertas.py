@@ -19,6 +19,21 @@ SELETOR_IFRAME = 'iframe[src*="siga-front"]'
 MAX_PAGINAS_GRADE = 50  # trava contra laço infinito no paginador
 URL_IMPORTACAO_EXTRATO ="https://siga.congregacao.org.br/SIS/Programa.aspx?programa=TES05601&f_inicio=S"
 
+ESPERA_GRAVACAO_S = 60        # o SIGA grava centenas de ofertas de uma vez
+ESPERA_APOS_AVISO_S = 5       # aviso na tela e a janela continua aberta: foi recusa, não sucesso
+
+# Textos de aviso visíveis no front novo. Os componentes de erro da TES05602 não são conhecidos:
+# a busca é ampla, e quem chama compara com o que já estava na tela antes de salvar.
+_JS_AVISOS = """() => {
+    const seletor = '[role=alert], [role=alertdialog], [class*=toast], [class*=alert], [class*=swal], '
+        + '[class*=notif], [class*=error], [class*=invalid-feedback], [class*=text-danger]';
+    const janelas = Array.from(document.querySelectorAll('ngb-modal-window')).slice(1);
+    return Array.from(document.querySelectorAll(seletor)).concat(janelas)
+        .filter(e => e.getClientRects().length)
+        .map(e => (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 500))
+        .filter(t => t.length > 3);
+}"""
+
 
 class OfertasMixin:
     """Gera o TXT de ofertas de uma conta, importa na TES05602 e audita a grade."""
@@ -73,12 +88,23 @@ class OfertasMixin:
             # não consegue rolar o iframe até o rodapé ("outside of the viewport"): clique pelo DOM
             salvar = modal.get_by_role("button", name=re.compile("Salvar e Fechar"))
             salvar.wait_for(state="attached", timeout=10000)
+            avisos_antes = self._ler_avisos_importacao(page, frame)
             salvar.evaluate("b => b.click()")
-            frame.get_by_text("Importar Extrato").first.wait_for(state="hidden", timeout=60000)
+            self._aguardar_gravacao(page, frame, conta_siga, avisos_antes)
         except Exception as e:
             logging.error(f"Falha ao importar ofertas da conta {conta_siga}: {e}", exc_info=True)
             self._capturar_tela_e_log(page, f"ofertas_{conta_siga}")
-            self.update_status(f"❌ Falha ao importar ofertas da conta {conta_siga}: {str(e)[:60]}", "#D9534F")
+            self.update_status(f"❌ Falha ao importar ofertas da conta {conta_siga}: {str(e)[:200]}", "#D9534F")
+            # Com a janela aberta, a próxima conta não conseguiria clicar em Novo
+            self._fechar_modal_importacao(frame.locator("ngb-modal-window").last)
+            recusadas = self._retirar_casas_recusadas(ofertas, str(e))
+            if recusadas:
+                # O SIGA recusa o arquivo inteiro: tenta de novo, com essas ofertas sem a casa. A nova
+                # passada relê a grade antes de enviar e termina, porque cada uma retira ao menos um código.
+                aviso = f"{', '.join(recusadas)} (conta {conta_siga})"
+                self.casas_recusadas = [*getattr(self, "casas_recusadas", []), aviso]
+                self.update_status(f"⚠️ O SIGA não aceita ofertas em {aviso}: reenviando sem essa casa.", "#F89406")
+                return self.importar_ofertas_siga(page, dados)
             return "falha"
 
         # Auditoria: a grade precisa ganhar uma linha com o valor total do arquivo
@@ -91,6 +117,65 @@ class OfertasMixin:
         self.update_status(f"⚠️ Ofertas da conta {conta_siga} enviadas, mas não apareceram na grade. Confira no SIGA.", "#D9534F")
         self._capturar_tela_e_log(page, f"ofertas_auditoria_{conta_siga}")
         return "falha"
+
+    @staticmethod
+    def _retirar_casas_recusadas(ofertas, mensagem):
+        """
+        Tira das ofertas as casas que o SIGA recusou por serem cadastro administrativo.
+
+        Args:
+            ofertas (list[dict]): Ofertas do arquivo; `casa_oracao` é removida no lugar.
+            mensagem (str): Texto do SIGA, ex: "Não é permitido lançar receitas em cadastro
+                administrativo. Código(s) administrativo(s) encontrado(s) no arquivo: BR 10-0000".
+
+        Returns:
+            list[str]: Códigos retirados; vazia se a recusa foi por outro motivo.
+        """
+        if "cadastro administrativo" not in mensagem.lower():
+            return []
+        codigos = set(re.findall(r"\b[A-Z]{2} \d{2}-\d{4}\b", mensagem))
+        retirados = set()
+        for tx in ofertas:
+            if tx.get("casa_oracao") in codigos:
+                retirados.add(tx.pop("casa_oracao"))
+        return sorted(retirados)
+
+    @staticmethod
+    def _ler_avisos_importacao(page, frame):
+        """Textos de aviso visíveis no iframe da importação e na página do SIGA, sem repetir."""
+        avisos = []
+        for corpo in (frame.locator("body"), page.locator("body")):
+            try:
+                avisos += corpo.evaluate(_JS_AVISOS)
+            except Exception as e:
+                logging.debug(f"[Ofertas] Não consegui ler os avisos da tela: {e}")
+        return list(dict.fromkeys(avisos))
+
+    def _aguardar_gravacao(self, page, frame, conta_siga, avisos_antes):
+        """
+        Espera a janela Importar Extrato fechar, registrando o que o SIGA mostrar enquanto isso.
+
+        O aviso pode sumir em segundos: o texto vai para o log e a tela é fotografada assim que
+        ele aparece. Aviso com a janela ainda aberta é tratado como recusa.
+
+        Raises:
+            RuntimeError: Se o SIGA mostrou um aviso e não fechou a janela, ou se o prazo acabou.
+        """
+        titulo = frame.get_by_text("Importar Extrato").first
+        inicio, visto_em, avisos = time.monotonic(), None, []
+        while time.monotonic() - inicio < ESPERA_GRAVACAO_S:
+            if not titulo.is_visible():
+                return
+            novos = [a for a in self._ler_avisos_importacao(page, frame) if a not in avisos_antes and a not in avisos]
+            if novos:
+                avisos += novos
+                logging.warning(f"[Ofertas] Aviso do SIGA na conta {conta_siga}: {' | '.join(novos)}")
+                self._capturar_tela_e_log(page, f"ofertas_aviso_{conta_siga}")
+                visto_em = visto_em or time.monotonic()
+            if visto_em and time.monotonic() - visto_em >= ESPERA_APOS_AVISO_S:
+                raise RuntimeError(f"o SIGA mostrou: {' | '.join(avisos)}")
+            time.sleep(0.5)
+        raise RuntimeError(f"a janela de importação não fechou em {ESPERA_GRAVACAO_S} s, sem mensagem do SIGA")
 
     @staticmethod
     def _ja_importado(linhas, competencia, valor_fmt):

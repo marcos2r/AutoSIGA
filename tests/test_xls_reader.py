@@ -16,7 +16,7 @@ def test_parse_xls_sucesso():
     dados = XlsReader.parse_file(fixture_path)
 
     assert dados["banco"] == "748"
-    assert dados["conta_id"] == "58308-2"
+    assert dados["conta_id"] == "33333-3"
     assert dados["tipo_extrato"] == "APLICACAO"
     assert dados["produto"] == "SICREDINVEST AUTOMATICO"
     assert dados["data_inicial"] == "01/05/2026"
@@ -164,9 +164,9 @@ def test_saldos_que_fecham(monkeypatch, tmp_path):
     assert dados["saldo_atual"] == 1303.21
     assert dados["data_saldo"] == "31/05/2026"
     assert dados["movimentos"] == [
-        {"data": "04/05/2026", "tipo": "APLICACAO", "valor": 500.0},
-        {"data": "06/05/2026", "tipo": "RESGATE", "valor": 200.0},
-        {"data": "06/05/2026", "tipo": "RENDIMENTO", "valor": 3.21},
+        {"data": "04/05/2026", "tipo": "APLICACAO", "valor": 500.0, "historico": "Aplicacoes"},
+        {"data": "06/05/2026", "tipo": "RESGATE", "valor": 200.0, "historico": "Resgates"},
+        {"data": "06/05/2026", "tipo": "RENDIMENTO", "valor": 3.21, "historico": "Rendimentos"},
     ]
     # O bot continua recebendo só os rendimentos
     assert [tx["valor"] for tx in dados["transacoes"]] == [3.21]

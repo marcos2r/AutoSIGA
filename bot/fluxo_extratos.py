@@ -135,6 +135,7 @@ class FluxoExtratosMixin:
 
         cronometro.registrar_no_log()
         telemetria_lote["tempos"] = cronometro.resumo()
+        telemetria_lote["reavisos_energia"] = (getattr(self, "_busca_energia", None) or {}).get("reavisos", [])
         # Uma transferência repetida aparece nas duas contas: conta uma vez só, como no Excel
         qtd_duplicidades = len(repetidos_do_lote(telemetria_lote.get("extratos", [])))
         if qtd_duplicidades:
@@ -179,8 +180,10 @@ class FluxoExtratosMixin:
         self.nome_alvo = dados["nome_adm"]
 
         # Soma o valor absoluto de cada transação do extrato no volume financeiro
-        for tx in dados.get("transacoes", []):
-            telemetria_lote["volume_financeiro"] += abs(tx.get("valor", 0.0))
+        # (no XLS de aplicação, `transacoes` só tem os rendimentos: valem todos os movimentos)
+        valores = [m[1] for m in movimentos_do_banco(dados) or []] or [
+            tx.get("valor", 0.0) for tx in dados.get("transacoes", [])]
+        telemetria_lote["volume_financeiro"] += sum(map(abs, valores))
 
         self.update_status(f"[{idx+1}/{len(self.lote_processados)}] Processando {self.localidade_selecionada}...", "#428BCA")
 
@@ -280,7 +283,8 @@ class FluxoExtratosMixin:
                 self.update_status(f"⛔ [{self.localidade_selecionada}] Mês {mes_ano_alvo} fechado no SIGA. "
                                    f"{len(pendentes)} lançamento(s) ficaram pendentes.", "#D9534F")
         else:
-            self.update_status(f"✅ [{self.localidade_selecionada}] Tudo conciliado! Nenhum lançamento novo faltando.", "#3C763D")
+            self.update_status(f"✅ [{self.localidade_selecionada}] Nada para o robô lançar nesta conta. "
+                               "A prova real mostra o que falta conferir.", "#3C763D")
 
         saldo = sobras = faltas = None
         if fechado:

@@ -186,6 +186,9 @@ class SigaBot(HelpersMixin, SessaoMixin, ExtratosMixin, FluxoExtratosMixin, Conf
         resumo = (f"Importadas: {resultados['importado']} | Já existentes: {resultados['duplicado']} | "
                   f"Sem ofertas: {resultados['vazio']} | Fora da ADM: {fora_adm} | "
                   f"Conta sem importação: {resultados['sem_conta']} | Falhas: {resultados['falha']}")
+        if getattr(self, "casas_recusadas", []):
+            resumo += (" | Ofertas sem a casa, porque o SIGA não aceita receita nesse cadastro: "
+                       + "; ".join(self.casas_recusadas))
         cor = "#D9534F" if resultados["falha"] else "#3C763D"
         self.update_status(f"Importação de ofertas concluída. {resumo}", cor)
         self.show_message("warning" if resultados["falha"] else "info", "Importação de Ofertas", resumo)

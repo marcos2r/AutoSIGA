@@ -5,10 +5,10 @@ O banco baixa os extratos com nomes genéricos ("extrato.ofx", "Extrato (3).xls"
 ao SIGA, o AutoSIGA renomeia cada arquivo na própria pasta com a conta contábil do SIGA, o banco,
 a conta corrente e o período (ou o cartão e o vencimento, na fatura), e é com esse nome que a
 fatura do cartão vai anexada à baixa das compras. Ex.:
-    "10126 - SICREDI CC 58416-3 - EXTRATO 01-10-2026 A 31-10-2026.ofx"
-    "10127 - SICREDI CC 58416-3 - APLICACAO POUPANCA 01-10-2026 A 31-10-2026.xls"
-    "10126 - SICREDI CC 58416-3 - CARTAO 0119 - FATURA 13-10-2026.xls"
-    "10126 - SICREDI CC 58416-3 - MOVIMENTACOES PIX 01-10-2026 A 31-10-2026.xlsx"
+    "10126 - SICREDI CC 11111-1 - EXTRATO 01-10-2026 A 31-10-2026.ofx"
+    "10127 - SICREDI CC 11111-1 - APLICACAO POUPANCA 01-10-2026 A 31-10-2026.xls"
+    "10126 - SICREDI CC 11111-1 - CARTAO 0119 - FATURA 13-10-2026.xls"
+    "10126 - SICREDI CC 11111-1 - MOVIMENTACOES PIX 01-10-2026 A 31-10-2026.xlsx"
 """
 
 from __future__ import annotations

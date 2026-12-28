@@ -24,7 +24,7 @@ class PlanilhaFalsa:
 LINHAS = [
     ["", "", "", ""],
     ["Associado:", "CONGREGACAO CRISTA NO BRASIL", "", ""],
-    ["Conta Corrente:", "58416-3", "", ""],
+    ["Conta Corrente:", "11111-1", "", ""],
     ["Cartão Sicredi Visa Empresarial - Extrato Mensal", "", "", ""],
     ["Data de Vencimento:", "13/10/2026", "", ""],
     ["Valor Total(R$):", "1.172,12", "", ""],
@@ -45,7 +45,7 @@ def fatura():
 def test_le_a_fatura_e_ignora_o_pagamento_anterior():
     assert eh_fatura_cartao(PlanilhaFalsa(LINHAS))
     f = fatura()
-    assert (f["tipo_extrato"], f["conta_id"], f["vencimento"], f["total"]) == (TIPO_FATURA_CARTAO, "58416-3",
+    assert (f["tipo_extrato"], f["conta_id"], f["vencimento"], f["total"]) == (TIPO_FATURA_CARTAO, "11111-1",
                                                                                "13/10/2026", 1172.12)
     assert [(c["descricao"], c["valor"], c["portador"]) for c in f["compras"]] == [
         ("DELICATESSEN PANIFIC", 182.12, "PORTADOR TESTE"), ("PADARIA EXEMPLO DE", 990.0, "PORTADOR TESTE")]

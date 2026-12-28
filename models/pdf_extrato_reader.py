@@ -67,7 +67,7 @@ def _valor_br(texto: str) -> float:
 
 
 def _formatar_conta_sicredi(texto: str) -> str:
-    """Formata conta Sicredi sem hífen (ex.: '584163' -> '58416-3')."""
+    """Formata conta Sicredi sem hífen (ex.: '111111' -> '11111-1')."""
     limpo = texto.strip()
     if "-" not in limpo and limpo.isdigit() and len(limpo) >= 5:
         return f"{limpo[:-1]}-{limpo[-1]}"

@@ -27,7 +27,7 @@ def test_pdf_conta_corrente_multiplas_paginas_energia_e_futuros(monkeypatch, tmp
     p1 = "\n".join([
         "Associado: CONGREGACAO CRISTA NO BRASIL",
         "Cooperativa: 0903",
-        "Conta: 58416-3",
+        "Conta: 11111-1",
         "Extrato (Período de 01/11/2026 a 30/11/2026)",
         "Data Descrição Documento Valor (R$) Saldo (R$)",
         "SALDO ANTERIOR 1,00",
@@ -45,7 +45,7 @@ def test_pdf_conta_corrente_multiplas_paginas_energia_e_futuros(monkeypatch, tmp
     dados = PdfExtratoReader.parse_file(caminho)
 
     assert dados["banco"] == "748"
-    assert dados["conta_id"] == "58416-3"
+    assert dados["conta_id"] == "11111-1"
     assert dados["data_inicial"] == "01/11/2026"
     assert dados["data_final"] == "30/11/2026"
     assert dados["saldo_atual"] == 0.0
@@ -59,7 +59,7 @@ def test_pdf_conta_corrente_multiplas_paginas_energia_e_futuros(monkeypatch, tmp
 def test_pdf_conta_corrente_saldo_divergente_fica_none(monkeypatch, tmp_path):
     p1 = "\n".join([
         "Cooperativa: 0903",
-        "Conta: 58416-3",
+        "Conta: 11111-1",
         "Extrato (Período de 01/11/2026 a 30/11/2026)",
         "SALDO ANTERIOR 10,00",
         "09/11/2026 LIQUIDACAO BOLETO FORNECEDOR -5,00 99,99",
@@ -74,7 +74,7 @@ def test_pdf_conta_corrente_saldo_divergente_fica_none(monkeypatch, tmp_path):
 
 def test_pdf_aplicacao_sicredinvest_deduplica_quebra_de_pagina(monkeypatch, tmp_path):
     p1 = "\n".join([
-        "2026-12-01 04:45:13\xa0Impresso em\xa0584163\xa0Conta Corrente:\xa00903Cooperativa:",
+        "2026-12-01 04:45:13\xa0Impresso em\xa0111111\xa0Conta Corrente:\xa00903Cooperativa:",
         "Associado:\xa0CONGREGACAO CRISTA NO BRASIL",
         "SICREDINVEST AUTOMATICOProduto:",
         "11/2026a11/2026Período de Consulta:",
@@ -101,7 +101,7 @@ def test_pdf_aplicacao_sicredinvest_deduplica_quebra_de_pagina(monkeypatch, tmp_
 
     assert dados["tipo_extrato"] == "APLICACAO"
     assert dados["produto"] == "SICREDINVEST AUTOMATICO"
-    assert dados["conta_id"] == "58416-3"
+    assert dados["conta_id"] == "11111-1"
     assert dados["saldo_anterior"] == 1000.00
     assert dados["saldo_atual"] == 1105.00
     assert dados["data_saldo"] == "30/11/2026"
@@ -147,7 +147,7 @@ def test_pdf_erros_e_capital_social(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="não contém texto extraível"):
         PdfExtratoReader.parse_file(vazio)
 
-    cap = _mock_pdf(monkeypatch, tmp_path, ["Extrato Capital Social\nConta: 58416-3"], "cap.pdf")
+    cap = _mock_pdf(monkeypatch, tmp_path, ["Extrato Capital Social\nConta: 11111-1"], "cap.pdf")
     with pytest.raises(ExtratoNaoSuportadoError, match="Capital Social"):
         PdfExtratoReader.parse_file(cap)
 
@@ -160,7 +160,7 @@ def test_deduplicacao_e_prioridade_ofx_sobre_xls_e_pdf():
     ofx_cc = {
         "caminho_arquivo": "10125.ofx",
         "banco": "748",
-        "conta_id": "9030000000584163",
+        "conta_id": "9030000000111111",
         "data_inicial": "01/11/2026",
         "data_final": "30/11/2026",
         "saldo_atual": 0.0,
@@ -169,7 +169,7 @@ def test_deduplicacao_e_prioridade_ofx_sobre_xls_e_pdf():
     pdf_cc = {
         "caminho_arquivo": "10125.pdf",
         "banco": "748",
-        "conta_id": "58416-3",
+        "conta_id": "11111-1",
         "data_inicial": "01/11/2026",
         "data_final": "30/11/2026",
         "saldo_atual": 0.0,
@@ -178,7 +178,7 @@ def test_deduplicacao_e_prioridade_ofx_sobre_xls_e_pdf():
     xls_aplic = {
         "caminho_arquivo": "10395.xls",
         "banco": "748",
-        "conta_id": "58416-3",
+        "conta_id": "11111-1",
         "tipo_extrato": "APLICACAO",
         "produto": "SICREDINVEST AUTOMATICO",
         "data_inicial": "01/11/2026",

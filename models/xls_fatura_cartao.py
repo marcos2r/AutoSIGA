@@ -7,7 +7,7 @@ achar as provisões que esse débito quita (controllers/baixa_cartao.py). O PDF 
 oferece só traz o resumo (vencimento e total), sem as compras, por isso o XLS é o usado.
 
 Formato (aba "Relatorio", visto em 24/11/2026):
-    Conta Corrente: | 58416-3
+    Conta Corrente: | 11111-1
     Cartão Sicredi Visa Empresarial - Extrato Mensal
     Data de Vencimento: | 13/10/2026
     Valor Total(R$): | 6.267,40

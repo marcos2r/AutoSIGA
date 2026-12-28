@@ -77,11 +77,6 @@ def _docs_deposito(mov: Any) -> list[str]:
     return numericos + [c.upper() for c in _RE_DOC_HEX.findall(texto)]
 
 
-def tem_comprovante(mov: Any) -> bool:
-    """O depósito traz um código de comprovante de verdade (zeros não contam)?"""
-    return bool(_docs_deposito(mov))
-
-
 def _mesmo_comprovante(docs_a: list[str], docs_b: list[str]) -> bool:
     for a in docs_a:
         for b in docs_b:
@@ -96,6 +91,40 @@ def _mesmo_comprovante(docs_a: list[str], docs_b: list[str]) -> bool:
 def mesmo_comprovante(mov_a: Any, mov_b: Any) -> bool:
     """Os dois movimentos trazem o mesmo código de comprovante de depósito?"""
     return _mesmo_comprovante(_docs_deposito(mov_a), _docs_deposito(mov_b))
+
+
+def _um_digito_de_diferenca(a: str, b: str) -> bool:
+    """Um caractere trocado, faltando ou sobrando separa os dois códigos?"""
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    maior, menor = (a, b) if len(a) > len(b) else (b, a)
+    return len(maior) - len(menor) == 1 and any(maior[:i] + maior[i + 1:] == menor for i in range(len(maior)))
+
+
+def _erro_de_digitacao(siga: str, banco: str) -> bool:
+    """O código digitado no SIGA parece o do banco com um dígito errado?
+
+    O extrato corta o número do comprovante (9 de 10 dígitos): compara com o começo do digitado.
+    """
+    if siga.isdigit() != banco.isdigit() or len(siga) > len(banco) + 2:
+        return False
+    if not siga.isdigit():
+        return _um_digito_de_diferenca(siga, banco)
+    return any(_um_digito_de_diferenca(siga[:n], banco) for n in range(len(banco) - 1, len(banco) + 2))
+
+
+def comparar_comprovantes(siga: Any, banco: Any) -> tuple[str, bool]:
+    """Explica a diferença entre os comprovantes de dois depósitos e diz se parece erro de digitação."""
+    docs_s = _docs_deposito(siga)
+    depositante = _RE_DEPOSITANTE.findall(_texto_do_mov(banco))
+    docs_b = [d for d in _docs_deposito(banco) if d not in depositante]
+    if not docs_s:
+        return "sem número de comprovante no SIGA", False
+    if not docs_b:
+        return f"número do comprovante só no SIGA: {docs_s[0]}", False
+    digitacao = _erro_de_digitacao(docs_s[0], docs_b[0])
+    return (f"número do comprovante diferente: no SIGA {docs_s[0]}, no banco {docs_b[0]}"
+            f"{' (parece erro de digitação)' if digitacao else ''}"), digitacao
 
 
 def _comprovantes_conflitam(mov_a: Any, mov_b: Any) -> bool:

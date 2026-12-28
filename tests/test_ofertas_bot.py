@@ -8,7 +8,7 @@ def _bot():
 
 def _dados():
     return {
-        "conta_id": "58308-2",
+        "conta_id": "33333-3",
         "conta_siga_corrente": "10130",
         "transacoes": [
             {"valor": 100.0, "descricao": "PIX RECEBIDO", "data": "10/08/2026"},
@@ -33,7 +33,7 @@ def test_importar_ofertas_pula_quando_ja_existe_na_grade(tmp_path, monkeypatch):
     assert bot.importar_ofertas_siga(page=None, dados=_dados()) == "duplicado"
 
     # O TXT da conta é gravado ao lado do executável, só com as ofertas
-    arquivos = list((tmp_path / "ofertas_importadas").glob("OFERTAS_58308-2_202608_*.txt"))
+    arquivos = list((tmp_path / "ofertas_importadas").glob("OFERTAS_33333-3_202608_*.txt"))
     assert len(arquivos) == 1
     assert arquivos[0].read_text(encoding="utf-8").splitlines() == [
         "10/08/2026;PIX RECEBIDO;100,00",

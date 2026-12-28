@@ -113,16 +113,16 @@ def test_sem_faltas_conhecidas_o_excel_lista_so_as_sobras():
 
 def test_cabecalho_com_a_conta_do_catalogo_mostra_nome_e_banco():
     from controllers.catalogo_contas import ContaSiga
-    r = ResultadoExtrato(conta_id="9030000000584141", conta_siga="10123", localidade="ADM - DOURADOS - MS",
+    r = ResultadoExtrato(conta_id="9030000000444444", conta_siga="10123", localidade="ADM - DOURADOS - MS",
                          tipo="CORRENTE", situacao="conciliado", periodo="01/10/2026 a 31/10/2026")
-    conta = ContaSiga("10123", "101", "ADM - DOURADOS - MS", "SICREDI", "0903", "584141", "MANUTENCAO")
-    assert cabecalho_extrato(r, conta) == ("10123 · MANUTENCAO · SICREDI ag. 0903 c/c 58414-1 · ADM - DOURADOS - MS"
+    conta = ContaSiga("10123", "101", "ADM - DOURADOS - MS", "SICREDI", "0903", "444444", "MANUTENCAO")
+    assert cabecalho_extrato(r, conta) == ("10123 · MANUTENCAO · SICREDI ag. 0903 c/c 44444-4 · ADM - DOURADOS - MS"
                                            " · Conta corrente · 01/10/2026 a 31/10/2026")
 
 
 def test_cabecalho_sem_catalogo_mostra_o_numero_da_conta_do_extrato():
-    r = ResultadoExtrato(conta_id="584141", conta_siga="10123", localidade="ADM", tipo="", situacao="conciliado")
-    assert cabecalho_extrato(r) == "10123 · conta 584141 · ADM · Conta corrente"
+    r = ResultadoExtrato(conta_id="444444", conta_siga="10123", localidade="ADM", tipo="", situacao="conciliado")
+    assert cabecalho_extrato(r) == "10123 · conta 444444 · ADM · Conta corrente"
 
 
 PIX_CASA = "RECEBIMENTO PIX-PIX_CRED 03282674147 FULANO DE TAL"

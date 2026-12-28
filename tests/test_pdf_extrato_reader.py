@@ -114,7 +114,7 @@ def test_pdf_aplicacao_sicredinvest_deduplica_quebra_de_pagina(monkeypatch, tmp_
 
 def test_pdf_aplicacao_poupanca_quatro_colunas_e_corte_resumo(monkeypatch, tmp_path):
     p1 = "\n".join([
-        "58308-2Conta Poupança:",
+        "33333-3Conta Poupança:",
         "POUPANCA TRADICIONALProduto:",
         "11/2026a11/2026Período de Consulta:",
         "Extrato de Aplicação - Movimento Poupança",
@@ -132,7 +132,7 @@ def test_pdf_aplicacao_poupanca_quatro_colunas_e_corte_resumo(monkeypatch, tmp_p
 
     assert dados["tipo_extrato"] == "APLICACAO"
     assert dados["produto"] == "POUPANCA TRADICIONAL"
-    assert dados["conta_id"] == "58308-2"
+    assert dados["conta_id"] == "33333-3"
     assert dados["saldo_anterior"] == 2715.14
     assert dados["saldo_atual"] == 2730.32
     assert len(dados["movimentos"]) == 2

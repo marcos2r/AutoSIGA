@@ -57,7 +57,7 @@ class ContaSiga:
 
     @property
     def rotulo_banco(self) -> str:
-        """Banco, agência e conta para o usuário reconhecer a conta: "SICREDI ag. 0903 c/c 58414-1"."""
+        """Banco, agência e conta para o usuário reconhecer a conta: "SICREDI ag. 0903 c/c 44444-4"."""
         cc = f"{self.cc[:-1]}-{self.cc[-1]}" if len(self.cc) > 1 else self.cc
         partes = [self.banco, f"ag. {self.agencia}" if self.agencia else "", f"c/c {cc}" if cc else ""]
         return " ".join(p for p in partes if p)

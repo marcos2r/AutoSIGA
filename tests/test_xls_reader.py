@@ -16,7 +16,7 @@ def test_parse_xls_sucesso():
     dados = XlsReader.parse_file(fixture_path)
 
     assert dados["banco"] == "748"
-    assert dados["conta_id"] == "58308-2"
+    assert dados["conta_id"] == "33333-3"
     assert dados["tipo_extrato"] == "APLICACAO"
     assert dados["produto"] == "SICREDINVEST AUTOMATICO"
     assert dados["data_inicial"] == "01/05/2026"

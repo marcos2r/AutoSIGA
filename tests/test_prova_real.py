@@ -358,3 +358,21 @@ def test_deposito_creditado_em_duas_partes_do_mesmo_depositante():
     de_outro = [partes[0], ("21/12/2026", 50.0, "DEP DINHEIRO ATM-2b3c4d6e 00000000272 BELTRANO"),
                 ("21/12/2026", 700.0, "DEP DINHEIRO ATM-3c4d5e7f")]
     assert len(_pares(de_outro, siga)[0]) == 1
+
+
+@pytest.mark.parametrize("siga, banco, digitacao", [
+    ("123456789", "912345678", True),       # faltou o primeiro dígito (o banco corta o último)
+    ("9123056789", "912345678", True),      # um dígito trocado
+    ("912345789", "912344578", True),       # faltou um dígito no meio
+    ("9123456999", "912999678", False),     # outro comprovante
+    ("1A2B3C4D", "912345678", False),       # caixa eletrônico x caixa da agência
+    ("1A2B3C4D", "1A2B3C4E", True),
+])
+def test_compara_o_comprovante_digitado_com_o_do_banco(siga, banco, digitacao):
+    from controllers.pareamento_extrato import comparar_comprovantes
+    from controllers.prova_real import MovimentoBanco
+
+    texto, parece = comparar_comprovantes(_siga("01/12/2026", 10.0, f"DEP. BANCÁRIO {siga}-BR 10-0999"),
+                                          MovimentoBanco("01/12/2026", 10.0, f"DEP DINHEIRO ATM-{banco} 00000000191 FULANO"))
+    assert parece is digitacao and ("erro de digitação" in texto) is digitacao
+    assert f"no SIGA {siga}, no banco {banco}" in texto

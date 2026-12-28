@@ -22,9 +22,9 @@ from controllers.diferenca_extrato import compor_diferenca
 from controllers.pareamento_extrato import (
     DIAS_TOLERANCIA,
     TOLERANCIA,
+    comparar_comprovantes,
     mesmo_comprovante,
     parse_data,
-    tem_comprovante,
     textos_compativeis,
 )
 from controllers.prova_real import (
@@ -313,8 +313,8 @@ def _motivo_do_par(rs: ResultadoExtrato, s: MovimentoSiga, rb: ResultadoExtrato,
         return None
     # Valor igual sozinho é coincidência comum: exige o mesmo favorecido ou, na mesma conta, dois depósitos
     if mesma_conta and depositos:
-        diferenca = "comprovante diferente" if tem_comprovante(s) else "sem comprovante no SIGA"
-        return 1, dias, f"mesmo valor, {diferenca}"
+        diferenca, digitacao = comparar_comprovantes(s, f)
+        return 0 if digitacao else 1, dias, f"mesmo valor; {diferenca}"
     if not textos_compativeis(s.historico, f.descricao):
         return None
     if mesma_conta:

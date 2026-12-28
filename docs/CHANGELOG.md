@@ -2,6 +2,12 @@
 
 Histórico das versões, da mais recente para a mais antiga. A versão atual é definida em `version.py`.
 
+## v1.17.2
+
+### Novidades
+
+- **Comprovante Diferente Explicado**: Quando o depósito tem o mesmo valor mas outro comprovante, "O que Fazer" mostra o número do SIGA e o do banco e avisa se parece erro de digitação (um dígito trocado, faltando ou sobrando). Entre depósitos de mesmo valor, o par com esse erro tem preferência.
+
 ## v1.17.1
 
 ### Novidades

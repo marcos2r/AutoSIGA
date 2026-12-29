@@ -9,6 +9,7 @@ from controllers.baixa_energia import (
     ESTORNADO,
     JA_BAIXADA,
     LANCADO,
+    OUTRA_FATURA,
     PAGO,
     SEM_FATURA,
     SEM_PROVISAO,
@@ -95,6 +96,40 @@ def test_casos_em_que_nada_e_baixado(debito, provisoes, acao):
     decisoes = decidir_baixas([debito], INDICE, provisoes)
     assert decisoes[0].acao == acao
     assert decisoes[0].motivo
+
+
+@pytest.mark.parametrize("provisoes, acao, trecho", [
+    ([_prov("017000001", 133.48)], VALOR_DIFERENTE, "em aberto no SIGA (lançado): possível multa ou juros"),
+    ([_prov("17000001", 133.48, APROVADO)], VALOR_DIFERENTE, "em aberto no SIGA (aprovado)"),
+    ([_prov("017000001", 133.48, PAGO)], OUTRA_FATURA, "já está paga no SIGA"),
+    ([_prov("017000009", 99.00)], SEM_PROVISAO, "não há provisão no SIGA"),
+    # a provisão com o valor do débito pesa mais que a hipótese de multa
+    ([_prov("017000001", 133.48), _prov("017000009", 160.15)], OUTRA_FATURA, "provisão 017000009 de R$ 160,15"),
+])
+def test_valor_diferente_diz_o_que_ha_no_siga_e_o_vencimento(provisoes, acao, trecho):
+    decisao = decidir_baixas([_debito("28/08/2026", 160.15)], INDICE, provisoes)[0]
+    assert decisao.acao == acao and trecho in decisao.motivo
+    assert "fatura 017000001 (vence 26/08/2026) é de R$ 133,48" in decisao.motivo
+    assert ("multa" in decisao.motivo) == (acao == VALOR_DIFERENTE)
+
+
+def test_valor_diferente_cita_a_fatura_que_vence_mais_perto_do_debito():
+    indice = {COD_A: list(reversed(INDICE[COD_A]))}  # a mais antiga vem primeiro
+    decisao = decidir_baixas([_debito("26/08/2026", 160.15)], indice, [])[0]
+    assert decisao.fatura.numero == "017000001"
+
+
+def test_painel_mostra_o_valor_da_fatura_quando_difere_do_debito():
+    from controllers.baixa_energia import linhas_do_painel, resultados_sem_execucao
+
+    decisoes = decidir_baixas([_debito("26/08/2026", 160.15)], INDICE, [])
+    assert "é de R$ 133,48 e o débito de R$ 160,15" in linhas_do_painel(resultados_sem_execucao(decisoes))[-1][1]
+
+
+def test_toda_situacao_de_energia_tem_acao_no_relatorio():
+    from controllers.acoes_relatorio import _ACAO_ENERGIA
+
+    assert _ACAO_ENERGIA[OUTRA_FATURA] == "Conferir a fatura de energia"
 
 
 def test_duas_faturas_da_mesma_uc_com_o_mesmo_valor_e_empate():

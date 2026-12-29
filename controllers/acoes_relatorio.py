@@ -69,8 +69,8 @@ _ACAO_ENERGIA = {
     energia.EMPATE: "Escolher a fatura de energia",
     energia.SEM_PROVISAO: "Provisionar energia e baixar",
     energia.LANCADA_DEPOIS: "Corrigir a Data de Lançamento",
-    energia.APROVADA_SEM_BAIXA: "Baixar energia à mão",
-    energia.FALHOU: "Baixar energia à mão",
+    energia.OUTRA_FATURA: "Conferir a fatura de energia",
+    energia.APROVADA_SEM_BAIXA: "Baixar energia à mão", energia.FALHOU: "Baixar energia à mão",
     energia.NAO_AUTORIZADA: "Baixar energia (não autorizada)",
 }
 _ACAO_SITUACAO = {

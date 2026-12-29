@@ -13,6 +13,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
+from bot.aviso_login import SigaEmManutencao
 from bot.baixa_contas_pagar import BaixaContasPagarMixin
 from bot.baixa_provisoes import BaixaProvisoesMixin
 from bot.conferencia_extrato import ConferenciaExtratoMixin
@@ -253,6 +254,9 @@ class SigaBot(HelpersMixin, SessaoMixin, ExtratosMixin, FluxoExtratosMixin, Conf
                 if "show_dashboard" in self.callbacks:
                     self.callbacks["show_dashboard"](telemetria_lote, tempo_inicio)
 
+        except SigaEmManutencao as e:  # não é falha do robô: sem traceback nem captura de tela
+            self.update_status(str(e), "#F89406")
+            self.show_message("warning", "SIGA em manutenção", f"{e}\n\nNada foi gravado. Rode de novo depois.")
         except Exception as e:
             msg_erro = f"Erro inesperado na automação do SIGA: {e}"
             try:

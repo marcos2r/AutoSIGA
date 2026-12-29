@@ -2,6 +2,16 @@
 
 Histórico das versões, da mais recente para a mais antiga. A versão atual é definida em `version.py`.
 
+## v1.17.3
+
+### Novidades
+
+- **SIGA em Manutenção**: Quando o SIGA recusa o login por manutenção, o robô encerra e mostra a previsão de retorno, no horário de Brasília e no do computador. Antes ficava esperando o login. Outro aviso da tela de login, como o de senha errada, aparece no AutoSIGA e o robô continua esperando.
+
+### Correções
+
+- **Débito de Energia com Valor Diferente**: O relatório dizia "possível multa ou juros" sem conferir o SIGA e podia citar a fatura do mês anterior. Agora mostra o vencimento da fatura e a situação da provisão, e só fala em multa ou juros se ela estiver em aberto. Se já está paga, avisa que o débito deve ser de outra fatura da mesma unidade, ainda não importada. Se há no SIGA uma provisão com o valor do débito, informa o número dela.
+
 ## v1.17.2
 
 ### Novidades

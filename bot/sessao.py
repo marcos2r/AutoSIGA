@@ -6,6 +6,9 @@ import logging
 import os
 import time
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+from bot.aviso_login import SigaEmManutencao, eh_manutencao, ler_aviso, mensagem_manutencao
 from bot.navegador import conectar_edge
 from caminhos import diretorio_base
 
@@ -113,7 +116,7 @@ class SessaoMixin:
                 self.update_status("Faça o login no navegador (usuário, senha e reCAPTCHA) e clique em Entrar.", "#D9534F")
 
             # Aguarda o usuário concluir o login
-            senha_locator.wait_for(state="hidden", timeout=0)
+            self._aguardar_login(page, senha_locator)
 
         self.update_status("Sessão Validada. Aguardando carregamento do sistema...", "#428BCA")
 
@@ -126,6 +129,26 @@ class SessaoMixin:
         # Agora sim, com o dashboard carregado, fechamos as notificações
         self.fechar_notificacoes(page)
         self.update_status("Sessão Validada. Iniciando processamento do lote...", "#428BCA")
+
+    def _aguardar_login(self, page, senha_locator):
+        """Espera o usuário concluir o login, lendo o aviso que o SIGA mostra quando recusa a entrada.
+
+        Raises:
+            SigaEmManutencao: O SIGA está em manutenção; esperar não adianta.
+        """
+        ultimo_aviso = ""
+        while True:
+            try:
+                senha_locator.wait_for(state="hidden", timeout=1000)
+                return
+            except PlaywrightTimeout:
+                aviso = ler_aviso(page)
+            if eh_manutencao(aviso):
+                logging.info(f"Aviso do SIGA no login: {aviso}")
+                raise SigaEmManutencao(mensagem_manutencao(aviso))
+            if aviso and aviso != ultimo_aviso:  # senha errada ou bloqueada: o usuário corrige e tenta de novo
+                self.update_status(f"Aviso do SIGA no login: {aviso}", "#D9534F")
+            ultimo_aviso = aviso
 
     @staticmethod
     def _sessao_aberta(page):

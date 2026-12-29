@@ -23,6 +23,7 @@ VALOR_DIFERENTE = "valor_diferente"
 EMPATE = "empate"
 SEM_PROVISAO = "sem_provisao"
 ESTORNADO = "estornado"
+OUTRA_FATURA = "outra_fatura"  # a fatura conhecida não explica o débito: já está paga ou há provisão com o valor dele
 LANCADA_DEPOIS = "lancada_depois"  # Data de Lançamento posterior ao débito: o SIGA recusa a baixa
 
 LANCADO = "Lançado"
@@ -208,6 +209,43 @@ def _sem_fatura(debito: DebitoEnergia, motivo: str, provisoes: list[ProvisaoSiga
                                          "(PDF da fatura também não importado)")
 
 
+def _valor_nao_confere(debito: DebitoEnergia, faturas: list[FaturaEnergia],
+                       provisoes: list[ProvisaoSiga]) -> Decisao:
+    """Débito com o código da UC, mas sem fatura do mesmo valor: diz o que há no SIGA.
+
+    A fatura do PDF pode ser a do mês anterior, e a do débito nem ter sido importada. Por isso
+    só se fala em multa ou juros quando a provisão da fatura ainda está em aberto.
+
+    Args:
+        debito: Débito do extrato.
+        faturas: Faturas da UC que vencem na janela do débito (ao menos uma).
+        provisoes: Provisões da Energisa lidas da Contas a Pagar.
+    """
+    dia = _data(debito.data)
+
+    def distancia(fatura: FaturaEnergia) -> int:
+        vencimento = _data(fatura.vencimento)
+        return abs((dia - vencimento).days) if dia and vencimento else _DIAS_ANTES_DO_DEBITO + 1
+
+    f = min(faturas, key=distancia)
+    base = f"{f.rotulo} (vence {f.vencimento}) é de {moeda(f.valor)} e o débito de {moeda(debito.valor)}"
+    da_fatura = [p for p in provisoes if _mesmo_numero(p.numero, f.numero)]
+    aberta = next((p for p in da_fatura if p.status in (LANCADO, APROVADO)), None)
+    # Provisão com o valor exato do débito explica melhor que multa; evita também provisionar em dobro
+    exata = next((p for p in provisoes if abs(p.valor - debito.valor) <= TOLERANCIA), None)
+    if exata:
+        return Decisao(debito, OUTRA_FATURA, f"{base}; há no SIGA a provisão {exata.numero} de {moeda(exata.valor)} "
+                                             f"({exata.status.lower()}): confira se é a deste débito", fatura=f)
+    if aberta:
+        return Decisao(debito, VALOR_DIFERENTE, f"{base}; a provisão está em aberto no SIGA ({aberta.status.lower()}): "
+                                                "possível multa ou juros", fatura=f)
+    if da_fatura:
+        return Decisao(debito, OUTRA_FATURA, f"{base}; a provisão dela já está paga no SIGA: o débito deve ser de "
+                                             "outra fatura da UC, ainda não importada", fatura=f)
+    return Decisao(debito, SEM_PROVISAO, f"{base}; não há provisão no SIGA para nenhum dos dois: confira se o débito "
+                                         "é de outra fatura da UC antes de provisionar", fatura=f)
+
+
 def _decidir(debito: DebitoEnergia, indice: dict[str, list[FaturaEnergia]], provisoes: list[ProvisaoSiga],
              usadas: set[str]) -> Decisao:
     if debito.codigo:
@@ -229,9 +267,7 @@ def _decidir(debito: DebitoEnergia, indice: dict[str, list[FaturaEnergia]], prov
     mesmo_valor = [f for f in na_janela if abs(f.valor - debito.valor) <= TOLERANCIA]
     if not mesmo_valor:
         if na_janela:
-            f = na_janela[0]
-            return Decisao(debito, VALOR_DIFERENTE, f"{f.rotulo} é de {moeda(f.valor)} e o débito de "
-                                                    f"{moeda(debito.valor)}: possível multa ou juros", fatura=f)
+            return _valor_nao_confere(debito, na_janela, provisoes)
         if not debito.codigo:
             return Decisao(debito, SEM_FATURA, "o débito não traz o código da UC e nenhuma fatura de "
                                                f"{moeda(debito.valor)} vence perto de {debito.data}")
@@ -346,6 +382,8 @@ def linhas_do_painel(resultados: list[ResultadoBaixa] | None) -> list[tuple[str,
 
 
 def _rotulo_fora(d: Decisao) -> str:
+    if d.fatura and abs(d.fatura.valor - d.debito.valor) > TOLERANCIA:
+        return f"UC {d.fatura.uc}: {d.motivo}"
     if d.fatura:
         return f"{d.fatura.rotulo} da UC {d.fatura.uc}"
     return f"código de débito {d.debito.codigo}" if d.debito.codigo else "sem código da UC"

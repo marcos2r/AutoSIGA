@@ -1,12 +1,14 @@
-# AutoSIGA v1.17.2 🚀
+# AutoSIGA v1.17.3 🚀
 
 **AutoSIGA** é um motor avançado de RPA (Robotic Process Automation) construído em Python, voltado para a automatização e conciliação de tesourarias baseadas nas regras IT.TES.05. Ele cruza digitalmente extratos bancários brutos (`.OFX`) com o painel contábil administrativo SIGA (Sistema de Informação e Gestão), injetando dados, poupando centenas de horas humanas e reduzindo a taxa de erros a zero.
 
 ## 🎯 Por que o AutoSIGA existe?
 A conciliação bancária entre múltiplas jurisdições (como a de Administração/Conta Corrente e de Ponto de Pregação/Fundo de Aplicação) no SIGA era uma tarefa manual, exaustiva e suscetível à desorganização humana. O AutoSIGA atua como um robô que enxerga o sistema exatamente como você.
 
-## ✨ Destaques da Versão v1.17.2
+## ✨ Destaques da Versão v1.17.3
 
+- **SIGA em Manutenção**: O robô reconhece o aviso na tela de login, mostra a previsão de retorno e encerra sem erro.
+- **Energia Conferida no SIGA**: Quando o valor do débito não bate com a fatura, o relatório mostra o vencimento e se a provisão está paga ou em aberto.
 - **Comprovante Digitado Errado**: O relatório mostra o número do comprovante no SIGA e no banco e avisa quando parece erro de digitação.
 - **Depósitos Conferidos com a Casa**: O relatório não manda mais a Tesouraria lançar os depósitos das coletas, que são lançados pela casa de oração no módulo Igreja.
 - **Menos Risco de Lançar em Dobro**: PIX e depósito de mesmo valor não se confundem mais, e o depósito creditado em duas partes é reconhecido.
